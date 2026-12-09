@@ -1,0 +1,64 @@
+# ===== Planning / internal docs (not part of the app) =====
+PHASES.md
+ProblemStatement.md
+CLAUDE.md
+.claude/
+notes/
+
+# ===== Gradle =====
+.gradle/
+build/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+gradle-app.setting
+.kotlin/
+
+# ===== Android Studio / IntelliJ =====
+.idea/
+*.iml
+*.ipr
+*.iws
+captures/
+.externalNativeBuild/
+.cxx/
+.navigation/
+
+# ===== Local config (machine-specific / secrets) =====
+local.properties
+secrets.properties
+*.env
+.env*
+google-services.json
+
+# ===== Signing keys =====
+*.jks
+*.keystore
+keystore.properties
+
+# ===== Build outputs =====
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+output-metadata.json
+release/
+
+# ===== Logs / profiling =====
+*.log
+*.hprof
+
+# ===== Local LLM model files (large, downloaded separately) =====
+*.gguf
+*.task
+*.tflite
+*.litertlm
+models/
+
+# ===== OS / editor =====
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+*.swp
+*~
