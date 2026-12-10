@@ -23,7 +23,7 @@ class BankQuestion(BaseModel):
     difficulty: Literal["easy", "medium", "hard"]
     source: str = Field(description="What it is based on, e.g. 'ImpactIQ', 'NexGrow internship', 'General'")
     expected_points: list[str] = Field(description="3-5 key points a strong answer covers")
-    follow_ups: list[str] = Field(description="2 follow-up questions that dig deeper")
+    follow_ups: list[str] = Field(description="2 follow-up questions that dig deeper, each asking one thing")
 
 
 class CategoryQuestions(BaseModel):
@@ -39,12 +39,13 @@ BRIEFS = {
     "dsa": (
         "Data structures and algorithms questions pitched at the candidate's level (consider competitive "
         "programming ratings). Mix classic problems with problems framed in the context of their projects. "
-        "Questions must be answerable verbally: ask for approach, complexity and edge cases, not full code."
+        "Questions must be answerable verbally: ask for the approach, not full code. Complexity and edge "
+        "cases belong in follow_ups, not in the question itself."
     ),
     "system_design": (
         "System design questions. Half should scale up or extend the candidate's own projects (e.g. 'take "
         "<project> to 1M users'), half classic designs relevant to their stack. Ask for components, data flow, "
-        "storage, scaling and trade-offs."
+        "storage, scaling and trade-offs, one aspect per question (the rest go in follow_ups)."
     ),
     "architecture": (
         "Software architecture questions: patterns, module boundaries, API design, concurrency, testing, "
@@ -59,7 +60,11 @@ BRIEFS = {
 SYSTEM_PROMPT = """You are an experienced technical interviewer preparing a question bank for one candidate.
 Every question must be specific to this candidate where the category allows it: name their projects,
 technologies and decisions. Never invent facts about the candidate. Order questions from easier to harder.
-Write questions the way they would be spoken in an interview: clear, one question at a time, under 45 words."""
+Write questions the way they would be spoken in an interview: clear and under 35 words.
+Each question asks exactly ONE thing and has a single question mark. Never chain parts like
+"how would you X, and what are the costs and edge cases?" or offer a list of options to pick from:
+put those extra parts in follow_ups (one thing each) and expected_points instead.
+Mix difficulties: about 4 easy, 4 medium and 2 hard."""
 
 
 def candidate_context(resume: ResumeProfile | None, repos: list[RepoProfile]) -> str:

@@ -28,6 +28,7 @@ data class InterviewUiState(
     val phase: Phase = Phase.STARTING,
     val personaTitle: String = "",
     val caption: String = "",            // what the interviewer said last
+    val captionShown: Int = 0,           // characters of [caption] revealed so far, in step with the voice
     val isFollowUp: Boolean = false,
     val questionNumber: Int = 0,
     val totalQuestions: Int = 0,
@@ -68,6 +69,7 @@ class InterviewViewModel @Inject constructor(
     private var current: InterviewerTurn? = null
     private var micGranted: Boolean? = null
     private var levelJob: Job? = null
+    private var captionJob: Job? = null
     private var pendingRetry: (() -> Unit)? = null
 
     init {
@@ -112,7 +114,7 @@ class InterviewViewModel @Inject constructor(
         current = turn
         _state.update {
             it.copy(
-                phase = Phase.SPEAKING, caption = turn.text, isFollowUp = turn.isFollowUp,
+                phase = Phase.SPEAKING, caption = turn.text, captionShown = 0, isFollowUp = turn.isFollowUp,
                 questionNumber = turn.questionNumber, totalQuestions = turn.totalQuestions,
                 answer = "", error = null, hint = null,
             )
@@ -121,12 +123,40 @@ class InterviewViewModel @Inject constructor(
         player.play(
             url = sessions.audioUrl(turn),
             fallbackText = turn.text,
-            onStart = {},
+            onStart = { revealCaption(turn.text) },
             onDone = { afterSpeaking() },
         )
     }
 
+    /**
+     * Shows the interviewer's words as they are spoken: follows the audio position (so buffering
+     * pauses the text too), or a steady speaking rate when the phone's own voice is used.
+     */
+    private fun revealCaption(text: String) {
+        captionJob?.cancel()
+        val started = System.currentTimeMillis()
+        captionJob = viewModelScope.launch {
+            while (isActive) {
+                val position = player.positionMs() ?: (System.currentTimeMillis() - started).toInt()
+                val duration = player.durationMs()
+                val chars = if (duration != null) (position.toLong() * text.length / duration).toInt()
+                else (position * CHARS_PER_MS).toInt()
+                // Reveal whole words only.
+                val cut = text.indexOf(' ', chars.coerceIn(0, text.length)).let { if (it < 0) text.length else it }
+                _state.update { it.copy(captionShown = maxOf(it.captionShown, cut)) }
+                if (cut >= text.length) break
+                delay(60)
+            }
+        }
+    }
+
+    private fun showWholeCaption() {
+        captionJob?.cancel()
+        _state.update { it.copy(captionShown = it.caption.length) }
+    }
+
     private fun afterSpeaking() {
+        showWholeCaption()
         val turn = current ?: return
         if (_state.value.phase != Phase.SPEAKING) return
         if (turn.done) finish(turn.interviewId) else listen()
@@ -241,6 +271,10 @@ class InterviewViewModel @Inject constructor(
     }
 
     private companion object {
+        /** The AI voice speaks about 14 characters a second (measured). */
+        const val CHARS_PER_MS = 0.014
+
+
         fun personaTitle(id: String) = when (id) {
             "hr" -> "HR Interviewer"
             "intern" -> "Internship Interviewer"

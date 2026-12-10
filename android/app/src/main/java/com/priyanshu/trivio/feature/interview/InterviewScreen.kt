@@ -9,6 +9,9 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.ScrollState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -212,7 +215,9 @@ private fun Captions(s: InterviewUiState, onTyped: (String) -> Unit) {
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "caption",
             ) { caption ->
-                SurfaceCard {
+                // The current turn grows with the voice; a turn fading out stays whole.
+                val shown = if (caption == s.caption) s.captionShown else caption.length
+                SurfaceCard(modifier = Modifier.animateContentSize()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.AutoAwesome, null, tint = TrivioColors.Violet, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
@@ -220,10 +225,10 @@ private fun Captions(s: InterviewUiState, onTyped: (String) -> Unit) {
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        caption,
+                        if (shown <= 0) "…" else caption.take(shown),
                         style = MaterialTheme.typography.bodyLarge,
-                        color = TrivioColors.Ink,
-                        modifier = Modifier.heightIn(max = 170.dp).verticalScroll(rememberScrollState()),
+                        color = if (shown <= 0) TrivioColors.Muted else TrivioColors.Ink,
+                        modifier = Modifier.heightIn(max = 170.dp).verticalScroll(rememberAutoScroll()),
                     )
                 }
             }
@@ -241,6 +246,7 @@ private fun Captions(s: InterviewUiState, onTyped: (String) -> Unit) {
                 Box(
                     Modifier
                         .fillMaxWidth()
+                        .animateContentSize()
                         .clip(MaterialTheme.shapes.large)
                         .background(TrivioColors.VioletTint)
                         .padding(14.dp),
@@ -249,7 +255,7 @@ private fun Captions(s: InterviewUiState, onTyped: (String) -> Unit) {
                         s.answer.ifBlank { "Start speaking…" },
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (s.answer.isBlank()) TrivioColors.Muted else TrivioColors.Ink,
-                        modifier = Modifier.heightIn(max = 110.dp).verticalScroll(rememberScrollState()),
+                        modifier = Modifier.heightIn(max = 110.dp).verticalScroll(rememberAutoScroll()),
                     )
                 }
             }
@@ -265,6 +271,16 @@ private fun Captions(s: InterviewUiState, onTyped: (String) -> Unit) {
             }
         }
     }
+}
+
+/** A scroll state that follows new text to the bottom as it arrives. */
+@Composable
+private fun rememberAutoScroll(): ScrollState {
+    val scroll = rememberScrollState()
+    LaunchedEffect(scroll) {
+        snapshotFlow { scroll.maxValue }.collect { if (it > 0) scroll.animateScrollTo(it) }
+    }
+    return scroll
 }
 
 @Composable

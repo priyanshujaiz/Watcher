@@ -134,6 +134,16 @@ def _title(category: str, topic: str) -> str:
     return f"{base}: {topic}" if topic else base
 
 
+def _asked_before(db: Session, user: User, category: str) -> dict[str, int]:
+    """How many past interviews in this category actually asked each bank question."""
+    counts: dict[str, int] = {}
+    past = db.scalars(select(Interview).where(Interview.user_id == user.id, Interview.category == category))
+    for iv in past:
+        for q in (iv.plan or [])[: (iv.current or 0) + 1]:
+            counts[q["question"]] = counts.get(q["question"], 0) + 1
+    return counts
+
+
 # ------------------------------------------------------------------ endpoints
 
 @router.post("", response_model=TurnOut)
@@ -147,7 +157,7 @@ def start_interview(body: StartIn, db: Session = Depends(get_db), user: User = D
     if not questions:
         raise HTTPException(status_code=409, detail="Your questions for this topic aren't ready yet. "
                                                     "Upload your resume in Profile and try again in a minute.")
-    plan = make_plan(questions)
+    plan = make_plan(questions, _asked_before(db, user, body.category))
     iv = Interview(user_id=user.id, category=body.category, persona=body.persona, plan=plan, turns=[],
                    current=0, follow_ups=0, status=InterviewStatus.ACTIVE)
     db.add(iv)

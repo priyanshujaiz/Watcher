@@ -22,9 +22,11 @@ class VoicePlayer @Inject constructor(@ApplicationContext private val context: C
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var generation = 0  // ignores callbacks from a clip that was stopped
+    private var usingFallback = false
 
     fun play(url: String, fallbackText: String, onStart: () -> Unit, onDone: () -> Unit) {
         stop()
+        usingFallback = false
         val gen = ++generation
         val done = { if (gen == generation) onDone() }
         player = MediaPlayer().apply {
@@ -49,6 +51,12 @@ class VoicePlayer @Inject constructor(@ApplicationContext private val context: C
         }
     }
 
+    /** How far the AI voice has played, in ms. null when the phone's own voice is speaking instead. */
+    fun positionMs(): Int? = if (usingFallback) null else player?.runCatching { currentPosition }?.getOrNull()
+
+    /** Length of the AI voice clip in ms, when the stream reports it. */
+    fun durationMs(): Int? = player?.runCatching { duration.takeIf { it > 0 } }?.getOrNull()
+
     fun stop() {
         generation++
         player?.runCatching { stop() }
@@ -64,6 +72,7 @@ class VoicePlayer @Inject constructor(@ApplicationContext private val context: C
     }
 
     private fun speakFallback(text: String, gen: Int, onStart: () -> Unit, onDone: () -> Unit) {
+        usingFallback = true
         val speak = {
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) { main.post { if (gen == generation) onStart() } }
