@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
+import com.priyanshu.trivio.data.model.Category
 import com.priyanshu.trivio.data.model.ResumeStatus
 import com.priyanshu.trivio.data.repository.ProfileRepository
 import kotlinx.coroutines.flow.combine
@@ -73,12 +74,27 @@ class HomeViewModel @Inject constructor(
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val resumeStatus: StateFlow<ResumeStatus?> =
-        profiles.profile.map { it?.resume?.status }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    /** One line under the greeting telling the user what Trivio has prepared. */
+    val statusLine: StateFlow<String> =
+        profiles.profile.map { p ->
+            val bank = p?.bank
+            when {
+                p?.resume?.status == ResumeStatus.PROCESSING -> "We're reading your resume…"
+                bank != null && bank.generating ->
+                    "Preparing your questions… ${bank.ready.size} of ${Category.entries.size} topics ready"
+                bank != null && bank.total > 0 ->
+                    "${bank.total} questions ready from your resume" +
+                        (if (p.github?.repos?.isNotEmpty() == true) " and GitHub" else "") + ". Let's practise."
+                p?.resume?.status == ResumeStatus.READY -> "Your resume is ready. Let's practise."
+                else -> "Add your resume in Profile for personalised questions."
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
     init {
-        viewModelScope.launch { profiles.refresh() }
+        viewModelScope.launch {
+            profiles.refresh()
+            profiles.awaitParsing()
+        }
     }
 }
 
@@ -91,7 +107,7 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val resumeStatus by viewModel.resumeStatus.collectAsStateWithLifecycle()
+    val statusLine by viewModel.statusLine.collectAsStateWithLifecycle()
     val home = state ?: return
 
     LazyColumn(
@@ -105,11 +121,7 @@ fun HomeScreen(
                 Text("Hi, ${home.firstName}", style = MaterialTheme.typography.headlineLarge, color = TrivioColors.Ink)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    when (resumeStatus) {
-                        ResumeStatus.READY -> "Your resume is ready. Let's practise."
-                        ResumeStatus.PROCESSING -> "We're reading your resume…"
-                        else -> "Add your resume in Profile for personalised questions."
-                    },
+                    statusLine,
                     style = MaterialTheme.typography.bodyLarge,
                     color = TrivioColors.Violet,
                 )

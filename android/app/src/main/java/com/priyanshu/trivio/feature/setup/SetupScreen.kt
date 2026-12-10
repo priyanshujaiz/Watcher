@@ -55,7 +55,10 @@ import com.priyanshu.trivio.core.designsystem.theme.TrivioColors
 import com.priyanshu.trivio.data.model.Category
 import com.priyanshu.trivio.data.model.Difficulty
 import com.priyanshu.trivio.data.model.Persona
+import com.priyanshu.trivio.data.model.BankInfo
 import com.priyanshu.trivio.data.repository.InterviewRepository
+import com.priyanshu.trivio.data.repository.ProfileRepository
+import kotlinx.coroutines.flow.map
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -63,9 +66,15 @@ import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
 @HiltViewModel
-class SetupViewModel @Inject constructor(repo: InterviewRepository) : ViewModel() {
+class SetupViewModel @Inject constructor(
+    repo: InterviewRepository,
+    profiles: ProfileRepository,
+) : ViewModel() {
     val personas: StateFlow<List<Persona>> =
         repo.personas().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val bank: StateFlow<BankInfo?> = profiles.profile.map { it?.bank }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 }
 
 /** Pick a category and an interviewer, then start. */
@@ -76,6 +85,7 @@ fun SetupScreen(
     viewModel: SetupViewModel = hiltViewModel(),
 ) {
     val personas by viewModel.personas.collectAsStateWithLifecycle()
+    val bank by viewModel.bank.collectAsStateWithLifecycle()
     var category by remember { mutableStateOf(Category.PROJECTS) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -97,12 +107,20 @@ fun SetupScreen(
         }
         Spacer(Modifier.height(18.dp))
         CategoryChips(selected = category, onSelect = { category = it })
-        Text(
-            category.blurb,
-            style = MaterialTheme.typography.bodySmall,
-            color = TrivioColors.Muted,
-            modifier = Modifier.padding(horizontal = PagePadding, vertical = 10.dp),
-        )
+        Column(Modifier.padding(horizontal = PagePadding, vertical = 10.dp)) {
+            Text(category.blurb, style = MaterialTheme.typography.bodySmall, color = TrivioColors.Muted)
+            Spacer(Modifier.height(4.dp))
+            val ready = bank?.ready?.get(category) ?: 0
+            Text(
+                when {
+                    ready > 0 -> "$ready personalised questions ready"
+                    bank?.pending?.contains(category) == true -> "Preparing personalised questions…"
+                    else -> "Add your resume in Profile for personalised questions"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = if (ready > 0) TrivioColors.Good else TrivioColors.Violet,
+            )
+        }
 
         if (personas.isNotEmpty()) {
             PersonaPager(personas, category, onStart, Modifier.weight(1f))

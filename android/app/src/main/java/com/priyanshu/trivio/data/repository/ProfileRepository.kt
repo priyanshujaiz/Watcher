@@ -4,9 +4,14 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.priyanshu.trivio.core.network.ErrorBody
+import com.priyanshu.trivio.core.network.GitHubConnectDto
 import com.priyanshu.trivio.core.network.ProfileDto
 import com.priyanshu.trivio.core.network.TrivioApi
+import com.priyanshu.trivio.data.model.BankInfo
+import com.priyanshu.trivio.data.model.Category
 import com.priyanshu.trivio.data.model.EducationItem
+import com.priyanshu.trivio.data.model.GitHubInfo
+import com.priyanshu.trivio.data.model.RepoItem
 import com.priyanshu.trivio.data.model.ExperienceItem
 import com.priyanshu.trivio.data.model.Profile
 import com.priyanshu.trivio.data.model.ProjectItem
@@ -57,9 +62,19 @@ class ProfileRepository @Inject constructor(
         return call { _profile.value = api.uploadResume(part).toModel() }
     }
 
-    /** Polls while the resume is being analysed, until it is ready or failed. */
+    /** Connects a GitHub username. Returns a user-facing error message, or null on success. */
+    suspend fun connectGitHub(username: String): String? =
+        call { _profile.value = api.connectGitHub(GitHubConnectDto(username)).toModel() }
+
+    suspend fun disconnectGitHub(): String? = call { _profile.value = api.disconnectGitHub().toModel() }
+
+    /** True while the server is still working on something for this profile. */
+    private fun Profile.busy(): Boolean =
+        resume?.status == ResumeStatus.PROCESSING || github?.status == ResumeStatus.PROCESSING || bank?.generating == true
+
+    /** Polls while the resume / GitHub / question bank are being prepared. */
     suspend fun awaitParsing() {
-        while (_profile.value?.resume?.status == ResumeStatus.PROCESSING) {
+        while (_profile.value?.busy() == true) {
             delay(POLL_MS)
             refresh()
         }
@@ -118,5 +133,26 @@ class ProfileRepository @Inject constructor(
         experience = experience.map { ExperienceItem(it.role, it.organization, it.period, it.highlights) },
         education = education.map { EducationItem(it.degree, it.institution, it.year, it.score) },
         achievements = achievements,
+        github = github?.let { g ->
+            GitHubInfo(
+                username = g.username,
+                status = g.status.toStatus(),
+                error = g.error,
+                repos = g.repos.map { RepoItem(it.name, it.url, it.summary, it.stack) },
+            )
+        },
+        bank = questionBank?.let { b ->
+            BankInfo(
+                generating = b.status == "generating",
+                ready = b.ready.mapNotNull { (k, v) -> Category.fromApi(k)?.let { it to v } }.toMap(),
+                pending = b.generating.mapNotNull { Category.fromApi(it) }.toSet(),
+            )
+        },
     )
+
+    private fun String.toStatus() = when (this) {
+        "ready" -> ResumeStatus.READY
+        "failed" -> ResumeStatus.FAILED
+        else -> ResumeStatus.PROCESSING
+    }
 }

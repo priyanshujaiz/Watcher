@@ -1,0 +1,97 @@
+"""
+Question bank: interview questions prepared in the background from the resume (+ GitHub),
+so the live interview only has to pick the next question and write short follow-ups.
+
+One bank per user, split by category. Categories are generated in parallel and saved as each
+finishes, so the first ones are usable within seconds.
+"""
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.github import RepoProfile
+from app.resume import ResumeProfile
+
+CATEGORIES = ("projects", "dsa", "system_design", "architecture", "behavioral")
+QUESTIONS_PER_CATEGORY = 10
+
+
+class BankQuestion(BaseModel):
+    question: str = Field(description="The question exactly as the interviewer would say it out loud")
+    topic: str = Field(description="Short topic tag, e.g. 'Caching', 'Graphs', 'Kafka consumers'")
+    difficulty: Literal["easy", "medium", "hard"]
+    source: str = Field(description="What it is based on, e.g. 'ImpactIQ', 'NexGrow internship', 'General'")
+    expected_points: list[str] = Field(description="3-5 key points a strong answer covers")
+    follow_ups: list[str] = Field(description="2 follow-up questions that dig deeper")
+
+
+class CategoryQuestions(BaseModel):
+    questions: list[BankQuestion]
+
+
+BRIEFS = {
+    "projects": (
+        "Project deep-dive questions about the candidate's own projects and internship. Ask why they made "
+        "specific choices, how components work, what broke, how they measured results, and what they'd change. "
+        "Use the GitHub interview angles where available. Cover every major project."
+    ),
+    "dsa": (
+        "Data structures and algorithms questions pitched at the candidate's level (consider competitive "
+        "programming ratings). Mix classic problems with problems framed in the context of their projects. "
+        "Questions must be answerable verbally: ask for approach, complexity and edge cases, not full code."
+    ),
+    "system_design": (
+        "System design questions. Half should scale up or extend the candidate's own projects (e.g. 'take "
+        "<project> to 1M users'), half classic designs relevant to their stack. Ask for components, data flow, "
+        "storage, scaling and trade-offs."
+    ),
+    "architecture": (
+        "Software architecture questions: patterns, module boundaries, API design, concurrency, testing, "
+        "reliability. Ground them in the actual architecture and code of their projects."
+    ),
+    "behavioral": (
+        "Behavioral / HR questions grounded in the candidate's real experience, roles and achievements: "
+        "teamwork, ownership, conflict, failure, learning, motivation. Suitable for the STAR method."
+    ),
+}
+
+SYSTEM_PROMPT = """You are an experienced technical interviewer preparing a question bank for one candidate.
+Every question must be specific to this candidate where the category allows it: name their projects,
+technologies and decisions. Never invent facts about the candidate. Order questions from easier to harder.
+Write questions the way they would be spoken in an interview: clear, one question at a time, under 45 words."""
+
+
+def candidate_context(resume: ResumeProfile | None, repos: list[RepoProfile]) -> str:
+    lines: list[str] = []
+    if resume:
+        lines += [
+            f"Candidate: {resume.name}. {resume.headline}. Target role: {resume.target_role}.",
+            f"Summary: {resume.summary}",
+            "Skills: " + ", ".join(s.name for s in resume.skills),
+        ]
+        for p in resume.projects:
+            lines.append(f"Project {p.name} ({', '.join(p.tech)}): {p.summary} Highlights: {'; '.join(p.highlights)}")
+        for e in resume.experience:
+            lines.append(f"Experience: {e.role} at {e.organization} ({e.period or '-'}): {'; '.join(e.highlights)}")
+        for ed in resume.education:
+            lines.append(f"Education: {ed.degree}, {ed.institution} {ed.year or ''} {ed.score or ''}".strip())
+        if resume.achievements:
+            lines.append("Achievements: " + "; ".join(resume.achievements))
+    for r in repos:
+        lines.append(
+            f"GitHub repo {r.name}: {r.summary} Stack: {', '.join(r.stack)}. Architecture: {r.architecture} "
+            f"Notable decisions: {'; '.join(r.notable_decisions)}. Interview angles: {'; '.join(r.interview_angles)}"
+        )
+    return "\n".join(lines)
+
+
+def generate_category(category: str, context: str) -> list[BankQuestion]:
+    from app.llm import get_llm
+
+    prompt = (
+        f"Category: {category}\nBrief: {BRIEFS[category]}\n"
+        f"Write exactly {QUESTIONS_PER_CATEGORY} questions.\n\nCandidate data:\n{context}"
+    )
+    result = get_llm().structured(prompt, CategoryQuestions, system=SYSTEM_PROMPT, effort="low", max_tokens=8000)
+    return result.questions[:QUESTIONS_PER_CATEGORY]

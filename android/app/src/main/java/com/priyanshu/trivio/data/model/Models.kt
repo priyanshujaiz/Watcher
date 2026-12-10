@@ -1,11 +1,16 @@
 package com.priyanshu.trivio.data.model
 
 /** Interview category the candidate picks. */
-enum class Category(val label: String, val blurb: String) {
-    DSA("DSA", "Data structures, algorithms and live problem solving"),
-    PROJECTS("Projects", "Deep dive into the projects on your resume and GitHub"),
-    SYSTEM_DESIGN("System Design", "Design scalable systems end to end"),
-    ARCHITECTURE("Architecture", "Patterns, trade-offs and code structure"),
+enum class Category(val label: String, val blurb: String, val apiKey: String) {
+    PROJECTS("Projects", "Deep dive into the projects on your resume and GitHub", "projects"),
+    DSA("DSA", "Data structures, algorithms and problem solving, out loud", "dsa"),
+    SYSTEM_DESIGN("System Design", "Design scalable systems, often your own projects at scale", "system_design"),
+    ARCHITECTURE("Architecture", "Patterns, trade-offs and how your code is structured", "architecture"),
+    BEHAVIORAL("Behavioral", "Teamwork, ownership and your story. Pairs well with the HR interviewer", "behavioral");
+
+    companion object {
+        fun fromApi(key: String): Category? = entries.firstOrNull { it.apiKey == key }
+    }
 }
 
 enum class Difficulty(val label: String) { EASY("Easy"), MEDIUM("Medium"), HARD("Hard") }
@@ -64,6 +69,15 @@ data class HomeSummary(
 
 enum class ResumeStatus { PROCESSING, READY, FAILED }
 
+data class RepoItem(val name: String, val url: String, val summary: String, val stack: List<String>)
+
+data class GitHubInfo(val username: String, val status: ResumeStatus, val error: String?, val repos: List<RepoItem>)
+
+/** Question bank progress: questions ready per category, and categories still being written. */
+data class BankInfo(val generating: Boolean, val ready: Map<Category, Int>, val pending: Set<Category>) {
+    val total: Int get() = ready.values.sum()
+}
+
 data class ResumeInfo(
     val filename: String,
     val status: ResumeStatus,
@@ -101,6 +115,8 @@ data class Profile(
     val experience: List<ExperienceItem>,
     val education: List<EducationItem>,
     val achievements: List<String>,
+    val github: GitHubInfo?,
+    val bank: BankInfo?,
 ) {
     val firstName: String? get() = name?.trim()?.split(" ")?.firstOrNull()?.takeIf { it.isNotBlank() }
     val hasParsedData: Boolean get() = skills.isNotEmpty() || projects.isNotEmpty()

@@ -92,7 +92,129 @@ def parse_resume_job(resume_id: str) -> dict:
             user.name = profile.name
             user.target_role = profile.target_role
         db.commit()
-        return {"resume_id": resume_id, "seconds": round(time.perf_counter() - start, 1),
-                "skills": len(profile.skills), "projects": len(profile.projects)}
+        user_id = str(resume.user_id)
+        result = {"resume_id": resume_id, "seconds": round(time.perf_counter() - start, 1),
+                  "skills": len(profile.skills), "projects": len(profile.projects)}
+    finally:
+        db.close()
+    # New resume -> new questions.
+    get_queue().enqueue(build_question_bank_job, user_id, job_timeout=300)
+    return result
+
+
+def _ready_resume_profile(db, user_id):
+    """Latest successfully parsed resume for a user, as a ResumeProfile (or None)."""
+    from sqlalchemy import select
+
+    from app.models import Resume, ResumeStatus
+    from app.resume import ResumeProfile
+
+    r = db.scalar(
+        select(Resume).where(Resume.user_id == user_id, Resume.status == ResumeStatus.READY)
+        .order_by(Resume.created_at.desc()).limit(1)
+    )
+    return ResumeProfile.model_validate(r.parsed) if r is not None and r.parsed else None
+
+
+def analyse_github_job(user_id: str) -> dict:
+    """Analyses the user's public repos, saves the repo profiles, then rebuilds the question bank."""
+    import logging
+    import uuid
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+
+    from app.db import SessionLocal
+    from app.github import GitHubError, analyse_user
+    from app.models import GitHubAccount, ResumeStatus
+
+    log = logging.getLogger("trivio.jobs")
+    db = SessionLocal()
+    try:
+        uid = uuid.UUID(user_id)
+        account = db.scalar(select(GitHubAccount).where(GitHubAccount.user_id == uid))
+        if account is None:
+            return {"error": "no account"}
+        resume = _ready_resume_profile(db, uid)
+        start = time.perf_counter()
+        try:
+            repos = analyse_user(account.username, [p.name for p in resume.projects] if resume else [])
+        except GitHubError as e:
+            account.status, account.error = ResumeStatus.FAILED, str(e)
+            db.commit()
+            return {"error": str(e)}
+        except Exception:
+            log.exception("GitHub analysis failed for %s", account.username)
+            account.status, account.error = ResumeStatus.FAILED, "Couldn't analyse this GitHub account. Try again."
+            db.commit()
+            raise
+        account.repos = [r.model_dump() for r in repos]
+        account.status, account.error = ResumeStatus.READY, None
+        account.analysed_at = datetime.now(UTC)
+        db.commit()
+    finally:
+        db.close()
+    get_queue().enqueue(build_question_bank_job, user_id, job_timeout=300)
+    return {"repos": len(repos), "seconds": round(time.perf_counter() - start, 1)}
+
+
+def build_question_bank_job(user_id: str) -> dict:
+    """Generates every category in parallel; each category is saved as soon as it is ready."""
+    import logging
+    import uuid
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+
+    from app.db import SessionLocal
+    from app.github import RepoProfile
+    from app.models import BankStatus, GitHubAccount, QuestionBank, ResumeStatus
+    from app.question_bank import CATEGORIES, candidate_context, generate_category
+
+    log = logging.getLogger("trivio.jobs")
+    db = SessionLocal()
+    try:
+        uid = uuid.UUID(user_id)
+        resume = _ready_resume_profile(db, uid)
+        account = db.scalar(select(GitHubAccount).where(GitHubAccount.user_id == uid))
+        repos = [RepoProfile.model_validate(r) for r in (account.repos or [])] \
+            if account is not None and account.status == ResumeStatus.READY else []
+        if resume is None and not repos:
+            return {"skipped": "no resume or GitHub data"}
+
+        bank = db.scalar(select(QuestionBank).where(QuestionBank.user_id == uid))
+        if bank is None:
+            bank = QuestionBank(user_id=uid, categories={})
+            db.add(bank)
+        # Keep old questions visible while new ones generate.
+        bank.categories = {c: {**bank.categories.get(c, {"questions": []}), "status": "generating"} for c in CATEGORIES}
+        bank.status, bank.error = BankStatus.GENERATING, None
+        bank.updated_at = datetime.now(UTC)
+        db.commit()
+
+        context = candidate_context(resume, repos)
+        start = time.perf_counter()
+        done = failed = 0
+        with ThreadPoolExecutor(max_workers=len(CATEGORIES)) as pool:
+            futures = {pool.submit(generate_category, c, context): c for c in CATEGORIES}
+            for f in as_completed(futures):
+                c = futures[f]
+                cats = dict(bank.categories)
+                try:
+                    cats[c] = {"status": "ready", "questions": [q.model_dump() for q in f.result()]}
+                    done += 1
+                except Exception:
+                    log.exception("Question generation failed for %s", c)
+                    cats[c] = {**cats[c], "status": "failed"}
+                    failed += 1
+                bank.categories = cats  # reassign so SQLAlchemy saves the JSONB change
+                bank.updated_at = datetime.now(UTC)
+                db.commit()
+
+        bank.status = BankStatus.READY if done else BankStatus.FAILED
+        bank.error = None if not failed else f"{failed} categor{'y' if failed == 1 else 'ies'} failed"
+        db.commit()
+        return {"ready": done, "failed": failed, "seconds": round(time.perf_counter() - start, 1)}
     finally:
         db.close()

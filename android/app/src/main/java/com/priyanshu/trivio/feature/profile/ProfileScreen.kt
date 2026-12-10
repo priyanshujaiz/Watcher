@@ -5,6 +5,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -33,7 +35,9 @@ import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.WorkOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -63,6 +68,8 @@ import com.priyanshu.trivio.core.designsystem.components.SurfaceCard
 import com.priyanshu.trivio.core.designsystem.theme.TrivioColors
 import com.priyanshu.trivio.data.model.EducationItem
 import com.priyanshu.trivio.data.model.ExperienceItem
+import com.priyanshu.trivio.data.model.GitHubInfo
+import com.priyanshu.trivio.data.model.RepoItem
 import com.priyanshu.trivio.data.model.Profile
 import com.priyanshu.trivio.data.model.ProjectItem
 import com.priyanshu.trivio.data.model.ResumeInfo
@@ -118,6 +125,23 @@ class ProfileViewModel @Inject constructor(
         }
     }
 
+    private val _githubError = MutableStateFlow<String?>(null)
+    val githubError: StateFlow<String?> = _githubError.asStateFlow()
+
+    fun connectGitHub(username: String) {
+        viewModelScope.launch {
+            _githubError.value = profiles.connectGitHub(username)
+            profiles.awaitParsing()
+        }
+    }
+
+    fun disconnectGitHub() {
+        viewModelScope.launch {
+            _githubError.value = profiles.disconnectGitHub()
+            profiles.awaitParsing()
+        }
+    }
+
     fun checkServer() {
         _server.value = ServerStatus.Checking
         viewModelScope.launch { _server.value = system.serverStatus() }
@@ -132,6 +156,17 @@ fun ProfileScreen(viewModel: ProfileViewModel = hiltViewModel()) {
     val uploading by viewModel.uploading.collectAsStateWithLifecycle()
     val uploadError by viewModel.uploadError.collectAsStateWithLifecycle()
     val server by viewModel.server.collectAsStateWithLifecycle()
+    val githubError by viewModel.githubError.collectAsStateWithLifecycle()
+    var showGitHubDialog by remember { mutableStateOf(false) }
+
+    if (showGitHubDialog) {
+        GitHubDialog(
+            current = profile?.github?.username,
+            onConnect = { viewModel.connectGitHub(it); showGitHubDialog = false },
+            onDisconnect = { viewModel.disconnectGitHub(); showGitHubDialog = false },
+            onDismiss = { showGitHubDialog = false },
+        )
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.upload(uri)
@@ -151,7 +186,7 @@ fun ProfileScreen(viewModel: ProfileViewModel = hiltViewModel()) {
 
         item { SectionHeader("Interview sources", Modifier.padding(top = 8.dp)) }
         item { ResumeCard(profile?.resume, uploading, uploadError, onPick = pickPdf) }
-        item { GitHubCard() }
+        item { GitHubCard(profile?.github, githubError, onManage = { showGitHubDialog = true }) }
 
         val p = profile
         if (p != null && p.hasParsedData) {
@@ -161,6 +196,11 @@ fun ProfileScreen(viewModel: ProfileViewModel = hiltViewModel()) {
             if (p.projects.isNotEmpty()) {
                 item { SectionHeader("Projects", Modifier.padding(top = 8.dp)) }
                 items(p.projects) { ProjectCard(it) }
+            }
+            val repos = p.github?.repos.orEmpty()
+            if (repos.isNotEmpty()) {
+                item { SectionHeader("From GitHub", Modifier.padding(top = 8.dp)) }
+                items(repos) { RepoCard(it) }
             }
             if (p.experience.isNotEmpty()) {
                 item { SectionHeader("Experience", Modifier.padding(top = 8.dp)) }
@@ -289,17 +329,114 @@ private fun ResumeCard(resume: ResumeInfo?, uploading: Boolean, uploadError: Str
 }
 
 @Composable
-private fun GitHubCard() {
-    SurfaceCard(padding = PaddingValues(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 14.dp)) {
+private fun GitHubCard(github: GitHubInfo?, error: String?, onManage: () -> Unit) {
+    SurfaceCard(padding = PaddingValues(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconBadge(Icons.Rounded.Code, container = TrivioColors.Ink, tint = Color.White)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text("GitHub", style = MaterialTheme.typography.titleMedium, color = TrivioColors.Ink)
                 Spacer(Modifier.height(2.dp))
-                Text("Not connected yet", style = MaterialTheme.typography.bodySmall, color = TrivioColors.Muted)
+                val (detail, color) = when {
+                    github == null -> "Add your username to include your repos" to TrivioColors.Muted
+                    github.status == ResumeStatus.PROCESSING -> "Reading @${github.username}'s repositories…" to TrivioColors.Violet
+                    github.status == ResumeStatus.FAILED -> (github.error ?: "Couldn't analyse this account") to TrivioColors.Weak
+                    else -> "@${github.username} · ${github.repos.size} repos analysed" to TrivioColors.Muted
+                }
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (error != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(error, style = MaterialTheme.typography.bodySmall, color = TrivioColors.Weak)
+                }
             }
-            Pill("Coming soon", container = TrivioColors.Canvas, content = TrivioColors.Muted)
+            if (github?.status == ResumeStatus.PROCESSING) {
+                CircularProgressIndicator(
+                    modifier = Modifier.padding(horizontal = 14.dp).size(22.dp),
+                    color = TrivioColors.Violet,
+                    trackColor = TrivioColors.VioletTint,
+                    strokeWidth = 2.5.dp,
+                )
+            } else {
+                TextButton(onClick = onManage) {
+                    Text(
+                        when {
+                            github == null -> "Connect"
+                            github.status == ResumeStatus.FAILED -> "Try again"
+                            else -> "Change"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TrivioColors.Violet,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GitHubDialog(
+    current: String?,
+    onConnect: (String) -> Unit,
+    onDisconnect: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var username by remember { mutableStateOf(current.orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = TrivioColors.Surface,
+        title = { Text("Connect GitHub", style = MaterialTheme.typography.titleLarge, color = TrivioColors.Ink) },
+        text = {
+            Column {
+                Text(
+                    "Trivio reads your public repositories to ask about your real code. No sign-in needed.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TrivioColors.Muted,
+                )
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it.trim() },
+                    label = { Text("GitHub username") },
+                    placeholder = { Text("e.g. octocat") },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { if (username.isNotBlank()) onConnect(username) }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConnect(username) }, enabled = username.isNotBlank()) {
+                Text("Analyse", color = if (username.isNotBlank()) TrivioColors.Violet else TrivioColors.Faint)
+            }
+        },
+        dismissButton = {
+            Row {
+                if (current != null) {
+                    TextButton(onClick = onDisconnect) { Text("Disconnect", color = TrivioColors.Weak) }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel", color = TrivioColors.Muted) }
+            }
+        },
+    )
+}
+
+@Composable
+private fun RepoCard(repo: RepoItem) {
+    SurfaceCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Code, null, tint = TrivioColors.Ink, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(repo.name, style = MaterialTheme.typography.titleMedium, color = TrivioColors.Ink)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(repo.summary, style = MaterialTheme.typography.bodySmall, color = TrivioColors.Muted, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        if (repo.stack.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                repo.stack.take(5).forEach { Pill(it) }
+            }
         }
     }
 }

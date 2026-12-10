@@ -24,3 +24,13 @@ def test_upload_rejects_large_file():
     big = b"%PDF-" + b"0" * (10 * 1024 * 1024)
     r = client.post("/resume", files={"file": ("big.pdf", big, "application/pdf")})
     assert r.status_code == 413
+
+
+def test_github_rejects_bad_username():
+    r = client.post("/github", json={"username": "not a valid name!"})
+    assert r.status_code == 422
+
+
+def test_profile_has_github_and_bank_fields():
+    body = client.get("/profile").json()
+    assert "github" in body and "question_bank" in body

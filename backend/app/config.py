@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     openai_live_model: str = "gpt-6-luna"    # live interview loop (fast + cheap)
     openai_live_effort: str = "none"         # measured: ~0.5s to first word (vs ~7s at "low")
 
+    # GitHub (optional): raises the public API limit from 60 to 5,000 requests/hour.
+    github_token: str | None = None
+
     # Claude. Key in backend/.env as ANTHROPIC_API_KEY=...
     anthropic_api_key: str | None = None
     claude_model: str = "claude-opus-5-5"

@@ -44,3 +44,40 @@ class Resume(Base):
     parsed: Mapped[dict | None] = mapped_column(JSONB)         # ResumeProfile as JSON
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     parsed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class GitHubAccount(Base):
+    """A connected GitHub username (public repos only) and the AI's profile of each analysed repo."""
+
+    __tablename__ = "github_accounts"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    username: Mapped[str] = mapped_column(String(39))
+    status: Mapped[str] = mapped_column(String(20), default=ResumeStatus.PROCESSING)  # processing|ready|failed
+    error: Mapped[str | None] = mapped_column(Text)
+    repos: Mapped[list | None] = mapped_column(JSONB)        # list[RepoProfile]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    analysed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BankStatus:
+    GENERATING = "generating"
+    READY = "ready"
+    FAILED = "failed"
+
+
+class QuestionBank(Base):
+    """Interview questions prepared in the background, per category.
+
+    categories = {"projects": {"status": "ready", "questions": [BankQuestion, ...]}, ...}
+    """
+
+    __tablename__ = "question_banks"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    status: Mapped[str] = mapped_column(String(20), default=BankStatus.GENERATING)
+    categories: Mapped[dict] = mapped_column(JSONB, default=dict)
+    error: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

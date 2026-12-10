@@ -119,6 +119,10 @@ class FakeInterviewRepository @Inject constructor() : InterviewRepository {
             "Design a URL shortener that handles 10,000 writes per second. Where would you start?",
             "How would you make redirects fast for the most popular links?",
         )
+        Category.BEHAVIORAL -> listOf(
+            "Tell me about a time you had to coordinate people outside your own team to hit a deadline.",
+            "Describe a project that didn't go to plan. What did you do, and what did you learn?",
+        )
         Category.ARCHITECTURE -> listOf(
             "Why MVVM for an Android app? What problems does it solve for you?",
             "Where should business rules live, and how do you keep them testable?",
