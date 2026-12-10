@@ -1,0 +1,198 @@
+package com.priyanshu.trivio.feature.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.priyanshu.trivio.core.designsystem.components.IconBadge
+import com.priyanshu.trivio.core.designsystem.components.ListRow
+import com.priyanshu.trivio.core.designsystem.components.PagePadding
+import com.priyanshu.trivio.core.designsystem.components.PrimaryButton
+import com.priyanshu.trivio.core.designsystem.components.ProgressRing
+import com.priyanshu.trivio.core.designsystem.components.ScorePill
+import com.priyanshu.trivio.core.designsystem.components.SectionHeader
+import com.priyanshu.trivio.core.designsystem.components.SurfaceCard
+import com.priyanshu.trivio.core.designsystem.components.TrivioOrb
+import com.priyanshu.trivio.core.designsystem.components.icon
+import com.priyanshu.trivio.core.designsystem.theme.TrivioColors
+import com.priyanshu.trivio.data.model.HomeSummary
+import com.priyanshu.trivio.data.repository.InterviewRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import javax.inject.Inject
+
+@HiltViewModel
+class HomeViewModel @Inject constructor(repo: InterviewRepository) : ViewModel() {
+    val state: StateFlow<HomeSummary?> =
+        repo.home().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+}
+
+@Composable
+fun HomeScreen(
+    onStartInterview: () -> Unit,
+    onOpenReport: (String) -> Unit,
+    onSeeAll: () -> Unit,
+    onSeeProgress: () -> Unit,
+    viewModel: HomeViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val home = state ?: return
+
+    LazyColumn(
+        Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = PaddingValues(start = PagePadding, end = PagePadding, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item { BrandBar() }
+        item {
+            Column(Modifier.padding(top = 4.dp, bottom = 8.dp)) {
+                Text("Hi, ${home.firstName}", style = MaterialTheme.typography.headlineLarge, color = TrivioColors.Ink)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (home.questionBankReady) "Your question bank is ready. Let's practise."
+                    else "We're preparing questions from your profile.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = TrivioColors.Violet,
+                )
+            }
+        }
+        item { ReadinessCard(home, onSeeProgress) }
+        item { StatsCard(home, onSeeProgress) }
+        item {
+            PrimaryButton(
+                text = "Start mock interview",
+                onClick = onStartInterview,
+                trailingIcon = Icons.AutoMirrored.Rounded.ArrowForward,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+        }
+        item {
+            SectionHeader("Recent interviews", Modifier.padding(top = 12.dp), action = "View all", onAction = onSeeAll)
+        }
+        items(home.recent, key = { it.id }) { interview ->
+            ListRow(
+                title = interview.title,
+                subtitle = "${interview.category.label} · ${interview.dateLabel} · ${interview.durationMin} min",
+                leading = { IconBadge(interview.category.icon) },
+                trailing = { ScorePill(interview.score) },
+                onClick = { onOpenReport(interview.id) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BrandBar() {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TrivioOrb(size = 40.dp, animated = false)
+        Spacer(Modifier.width(6.dp))
+        Text("Trivio", style = MaterialTheme.typography.titleLarge, color = TrivioColors.Ink, modifier = Modifier.weight(1f))
+        IconButton(onClick = { /* Notifications: later phase */ }) {
+            Icon(Icons.Outlined.NotificationsNone, contentDescription = "Notifications", tint = TrivioColors.Ink)
+        }
+    }
+}
+
+@Composable
+private fun ReadinessCard(home: HomeSummary, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.extraLarge)
+            .background(Brush.linearGradient(listOf(TrivioColors.Violet, TrivioColors.VioletDeep)))
+            .clickable(onClick = onClick)
+            .padding(22.dp),
+    ) {
+        Column {
+            Text("Interview readiness", style = MaterialTheme.typography.titleMedium, color = Color.White)
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ProgressRing(progress = home.readiness / 100f, size = 124.dp) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("${home.readiness}%", style = MaterialTheme.typography.headlineLarge, color = Color.White)
+                        Text("ready", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
+                    }
+                }
+                Spacer(Modifier.width(20.dp))
+                Column(Modifier.weight(1f)) {
+                    val change = home.weeklyChange
+                    Text(
+                        when {
+                            change > 0 -> "Up $change points this week"
+                            change < 0 -> "Down ${-change} points this week"
+                            else -> "Same as last week"
+                        },
+                        style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Based on your last ${home.interviewsDone} interviews. Fix your weak topics to climb faster.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.85f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatsCard(home: HomeSummary, onClick: () -> Unit) {
+    SurfaceCard(padding = PaddingValues(vertical = 16.dp), onClick = onClick) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Stat("${home.interviewsDone}", "Interviews", Modifier.weight(1f))
+            StatDivider()
+            Stat("${home.averageScore}", "Average score", Modifier.weight(1f))
+            StatDivider()
+            Stat("${home.weakTopics}", "Weak topics", Modifier.weight(1f), valueColor = TrivioColors.Weak)
+        }
+    }
+}
+
+@Composable
+private fun Stat(value: String, label: String, modifier: Modifier, valueColor: Color = TrivioColors.Ink) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.headlineSmall, color = valueColor)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = TrivioColors.Muted)
+    }
+}
+
+@Composable
+private fun StatDivider() {
+    Box(Modifier.width(1.dp).height(36.dp).background(TrivioColors.Line))
+}

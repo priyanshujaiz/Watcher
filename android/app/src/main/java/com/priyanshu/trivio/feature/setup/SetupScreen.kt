@@ -1,0 +1,255 @@
+package com.priyanshu.trivio.feature.setup
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.priyanshu.trivio.core.designsystem.components.FlowTopBar
+import com.priyanshu.trivio.core.designsystem.components.PagePadding
+import com.priyanshu.trivio.core.designsystem.components.Pill
+import com.priyanshu.trivio.core.designsystem.components.PrimaryButton
+import com.priyanshu.trivio.core.designsystem.components.TrivioOrb
+import com.priyanshu.trivio.core.designsystem.components.icon
+import com.priyanshu.trivio.core.designsystem.theme.TrivioColors
+import com.priyanshu.trivio.data.model.Category
+import com.priyanshu.trivio.data.model.Difficulty
+import com.priyanshu.trivio.data.model.Persona
+import com.priyanshu.trivio.data.repository.InterviewRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import javax.inject.Inject
+
+@HiltViewModel
+class SetupViewModel @Inject constructor(repo: InterviewRepository) : ViewModel() {
+    val personas: StateFlow<List<Persona>> =
+        repo.personas().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+}
+
+/** Pick a category and an interviewer, then start. */
+@Composable
+fun SetupScreen(
+    onClose: () -> Unit,
+    onStart: (Category, String) -> Unit,
+    viewModel: SetupViewModel = hiltViewModel(),
+) {
+    val personas by viewModel.personas.collectAsStateWithLifecycle()
+    var category by remember { mutableStateOf(Category.PROJECTS) }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        FlowTopBar(
+            title = "New interview",
+            navIcon = Icons.Rounded.Close,
+            navLabel = "Close",
+            onNav = onClose,
+        )
+        Column(Modifier.padding(horizontal = PagePadding)) {
+            Spacer(Modifier.height(8.dp))
+            Text("Choose your interview", style = MaterialTheme.typography.headlineLarge, color = TrivioColors.Ink)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Questions come from your resume and GitHub. Up to 10 questions per interview.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TrivioColors.Muted,
+            )
+        }
+        Spacer(Modifier.height(18.dp))
+        CategoryChips(selected = category, onSelect = { category = it })
+        Text(
+            category.blurb,
+            style = MaterialTheme.typography.bodySmall,
+            color = TrivioColors.Muted,
+            modifier = Modifier.padding(horizontal = PagePadding, vertical = 10.dp),
+        )
+
+        if (personas.isNotEmpty()) {
+            PersonaPager(personas, category, onStart, Modifier.weight(1f))
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun CategoryChips(selected: Category, onSelect: (Category) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = PagePadding),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Category.entries.forEach { c ->
+            val isSelected = c == selected
+            val bg by animateColorAsState(if (isSelected) TrivioColors.Ink else TrivioColors.Surface, label = "chipBg")
+            val fg by animateColorAsState(if (isSelected) TrivioColors.Surface else TrivioColors.Ink, label = "chipFg")
+            Row(
+                Modifier
+                    .clip(CircleShape)
+                    .background(bg)
+                    .border(1.dp, if (isSelected) bg else TrivioColors.Line, CircleShape)
+                    .clickable { onSelect(c) }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(c.icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(c.label, style = MaterialTheme.typography.labelMedium, color = fg)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PersonaPager(
+    personas: List<Persona>,
+    category: Category,
+    onStart: (Category, String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val pager = rememberPagerState { personas.size }
+    val current = personas[pager.currentPage]
+
+    Column(modifier.fillMaxWidth()) {
+        HorizontalPager(
+            state = pager,
+            contentPadding = PaddingValues(horizontal = 36.dp),
+            pageSpacing = 12.dp,
+            modifier = Modifier.weight(1f),
+        ) { page ->
+            PersonaCard(personas[page], isCurrent = page == pager.currentPage)
+        }
+        // Page dots
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 14.dp),
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            personas.indices.forEach { i ->
+                val active = i == pager.currentPage
+                Box(
+                    Modifier
+                        .padding(horizontal = 3.dp)
+                        .size(width = if (active) 18.dp else 6.dp, height = 6.dp)
+                        .clip(CircleShape)
+                        .background(if (active) TrivioColors.Violet else TrivioColors.Line),
+                )
+            }
+        }
+        Column(Modifier.padding(horizontal = PagePadding).padding(bottom = 12.dp)) {
+            PrimaryButton(
+                text = "Start with ${current.title}",
+                onClick = { onStart(category, current.id) },
+                trailingIcon = Icons.AutoMirrored.Rounded.ArrowForward,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "About 25 minutes · you can end anytime",
+                style = MaterialTheme.typography.bodySmall,
+                color = TrivioColors.Faint,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PersonaCard(persona: Persona, isCurrent: Boolean) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .clip(MaterialTheme.shapes.extraLarge)
+            .background(
+                Brush.verticalGradient(listOf(TrivioColors.Surface, TrivioColors.VioletTint)),
+            )
+            .border(1.dp, TrivioColors.Line, MaterialTheme.shapes.extraLarge)
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            DifficultyTag(persona.difficulty)
+        }
+        Spacer(Modifier.weight(0.3f))
+        TrivioOrb(size = 150.dp, animated = isCurrent)
+        Spacer(Modifier.weight(0.3f))
+        Text(persona.title, style = MaterialTheme.typography.headlineSmall, color = TrivioColors.Ink)
+        Spacer(Modifier.height(4.dp))
+        Text(persona.tagline, style = MaterialTheme.typography.bodyMedium, color = TrivioColors.Violet)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            persona.style,
+            style = MaterialTheme.typography.bodySmall,
+            color = TrivioColors.Muted,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            persona.focus.forEach { Pill(it, container = TrivioColors.Surface) }
+        }
+        Spacer(Modifier.weight(0.2f))
+    }
+}
+
+/** Three small bars, filled by difficulty, plus the label. */
+@Composable
+private fun DifficultyTag(difficulty: Difficulty) {
+    val filled = difficulty.ordinal + 1
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            repeat(3) { i ->
+                Box(
+                    Modifier
+                        .padding(end = 2.dp)
+                        .size(width = 4.dp, height = (8 + i * 3).dp)
+                        .clip(CircleShape)
+                        .background(if (i < filled) TrivioColors.Violet else TrivioColors.Line),
+                )
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(difficulty.label, style = MaterialTheme.typography.labelSmall, color = TrivioColors.Muted)
+    }
+}

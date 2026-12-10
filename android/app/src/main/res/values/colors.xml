@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window background shown before Compose draws (matches TrivioColors.Canvas). -->
+    <color name="trivio_canvas">#FFF5F5FA</color>
+</resources>
