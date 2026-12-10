@@ -237,7 +237,7 @@ def build_report_job(interview_id: str) -> dict:
             return {"error": "interview not found"}
         start = time.perf_counter()
         try:
-            report = build_report(iv.category, iv.persona, iv.plan, iv.turns)
+            report = build_report(iv.category, iv.persona, iv.plan, iv.turns, iv.hints)
         except Exception:
             log.exception("Report failed for %s", interview_id)
             iv.report_status = "failed"
@@ -248,5 +248,43 @@ def build_report_job(interview_id: str) -> dict:
         iv.report_status = "ready"
         db.commit()
         return {"score": iv.score, "seconds": round(time.perf_counter() - start, 1)}
+    finally:
+        db.close()
+
+
+def build_job_match_job(match_id: str) -> dict:
+    """Compares the latest resume with a job description and stores the suggested edits."""
+    import logging
+    import uuid
+
+    from sqlalchemy import select
+
+    from app.db import SessionLocal
+    from app.job_match import analyse
+    from app.models import JobMatch, Resume, ResumeStatus
+
+    log = logging.getLogger("trivio.jobs")
+    db = SessionLocal()
+    try:
+        m = db.get(JobMatch, uuid.UUID(match_id))
+        if m is None:
+            return {"error": "match not found"}
+        resume = db.scalar(select(Resume).where(Resume.user_id == m.user_id, Resume.status == ResumeStatus.READY)
+                           .order_by(Resume.created_at.desc()))
+        if resume is None or not resume.raw_text:
+            m.status, m.error = ResumeStatus.FAILED, "Upload your resume in Profile first."
+            db.commit()
+            return {"error": "no resume"}
+        start = time.perf_counter()
+        try:
+            result = analyse(resume.raw_text, resume.parsed, m.description)
+        except Exception:
+            log.exception("Job match failed for %s", match_id)
+            m.status, m.error = ResumeStatus.FAILED, "Couldn't analyse this job description. Try again."
+            db.commit()
+            raise
+        m.result, m.status = result.model_dump(), ResumeStatus.READY
+        db.commit()
+        return {"suggestions": len(result.suggestions), "seconds": round(time.perf_counter() - start, 1)}
     finally:
         db.close()

@@ -39,6 +39,9 @@ data class InterviewUiState(
     val voiceAvailable: Boolean = true,  // the phone has a speech recogniser
     val micOff: Boolean = false,         // microphone permission not granted (yet)
     val hint: String? = null,            // gentle note under the answer, e.g. nothing heard yet
+    val nudge: String? = null,           // the hint the candidate asked for on this question
+    val nudgeLoading: Boolean = false,
+    val nudgesLeft: Int = 5,             // one per main question
     val seconds: Int = 0,
     val error: String? = null,
     val finishedId: String? = null,      // set when the report should open
@@ -107,7 +110,7 @@ class InterviewViewModel @Inject constructor(
         _state.update { it.copy(phase = Phase.STARTING, error = null) }
         mark = SystemClock.elapsedRealtime()
         viewModelScope.launch {
-            sessions.start(category, route.personaId)
+            sessions.start(category, route.personaId, route.level)
                 .onSuccess { log("interview created"); onTurnText(it) }
                 .onFailure { fail(it.message) { start() } }
         }
@@ -140,12 +143,15 @@ class InterviewViewModel @Inject constructor(
     private fun textKnown() = current?.turn == voiceTurn
 
     private fun onTurnText(turn: InterviewerTurn) {
+        val newQuestion = turn.questionNumber != _state.value.questionNumber
         current = turn
         val sameTurn = turn.turn == voiceTurn
         _state.update {
             it.copy(
                 caption = turn.text, captionShown = 0, isFollowUp = turn.isFollowUp,
                 questionNumber = turn.questionNumber, totalQuestions = turn.totalQuestions,
+                // A hint belongs to one main question; follow-ups on it keep showing it.
+                nudge = if (newQuestion) null else it.nudge,
             )
         }
         if (!sameTurn) {
@@ -242,6 +248,19 @@ class InterviewViewModel @Inject constructor(
     }
 
     fun onTyped(text: String) = _state.update { it.copy(answer = text, hint = null) }
+
+    /** Asks for a nudge on the current question. Listening carries on while it loads. */
+    fun requestHint() {
+        val turn = current ?: return
+        val s = _state.value
+        if (s.nudge != null || s.nudgeLoading || s.phase != Phase.LISTENING) return
+        _state.update { it.copy(nudgeLoading = true) }
+        viewModelScope.launch {
+            sessions.hint(turn.interviewId, _state.value.answer)
+                .onSuccess { h -> _state.update { it.copy(nudge = h.text, nudgesLeft = h.left, nudgeLoading = false) } }
+                .onFailure { e -> _state.update { it.copy(nudgeLoading = false, hint = e.message) } }
+        }
+    }
 
     fun toggleTyping() {
         val typing = !_state.value.typing
@@ -345,6 +364,7 @@ class InterviewViewModel @Inject constructor(
         fun personaTitle(id: String) = when (id) {
             "hr" -> "HR Interviewer"
             "intern" -> "Internship Interviewer"
+            "manager" -> "Hiring Manager"
             else -> "Senior Engineer"
         }
     }

@@ -12,6 +12,7 @@ from rq.job import Job
 from app import jobs
 from app.api_interview import progress_router
 from app.api_interview import router as interview_router
+from app.api_match import router as match_router
 from app.api_profile import router as profile_router
 from app.config import get_settings
 from app.db import ping_db
@@ -21,6 +22,7 @@ app = FastAPI(title=settings.app_name, version="0.1.0")
 app.include_router(profile_router)
 app.include_router(interview_router)
 app.include_router(progress_router)
+app.include_router(match_router)
 
 
 class HealthResponse(BaseModel):

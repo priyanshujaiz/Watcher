@@ -3,6 +3,8 @@ package com.priyanshu.trivio.data.repository
 import com.priyanshu.trivio.BuildConfig
 import com.priyanshu.trivio.core.network.AnswerDto
 import com.priyanshu.trivio.core.network.ErrorBody
+import com.priyanshu.trivio.core.network.HintRequestDto
+import com.priyanshu.trivio.data.model.Hint
 import com.priyanshu.trivio.core.network.InterviewDetailDto
 import com.priyanshu.trivio.core.network.InterviewSummaryDto
 import com.priyanshu.trivio.core.network.StartInterviewDto
@@ -48,8 +50,12 @@ class SessionRepository @Inject constructor(
     /** Past interviews, newest first. null until first loaded. */
     val history: StateFlow<List<InterviewSummary>?> = _history.asStateFlow()
 
-    suspend fun start(category: Category, personaId: String): Result<InterviewerTurn> =
-        call { api.startInterview(StartInterviewDto(category.apiKey, personaId)).toModel() }
+    suspend fun start(category: Category, personaId: String, level: String): Result<InterviewerTurn> =
+        call { api.startInterview(StartInterviewDto(category.apiKey, personaId, level)).toModel() }
+
+    /** A nudge for the current question; [partial] is what the candidate has said so far. */
+    suspend fun hint(interviewId: String, partial: String): Result<Hint> =
+        call { api.hint(interviewId, HintRequestDto(partial)).let { Hint(it.text, it.used, it.left) } }
 
     suspend fun answer(interviewId: String, text: String): Result<InterviewerTurn> =
         call { api.answer(interviewId, AnswerDto(text)).toModel() }

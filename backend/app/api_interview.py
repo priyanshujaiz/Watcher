@@ -22,7 +22,8 @@ from app import jobs
 from app.db import get_db
 from app.demo import get_current_user
 from app.interview import (
-    MAX_FOLLOW_UPS, MAX_QUESTIONS, PERSONAS, REACTIONS, closing_line, decide, greeting, make_plan, persona,
+    LEVELS, MAX_FOLLOW_UPS, MAX_QUESTIONS, PERSONAS, REACTIONS, closing_line, decide, greeting, make_hint,
+    make_plan, persona,
 )
 from app import tts
 from app.models import Interview, InterviewStatus, QuestionBank, User
@@ -35,6 +36,17 @@ router = APIRouter(prefix="/interviews", tags=["interviews"])
 class StartIn(BaseModel):
     category: str
     persona: str
+    level: str = "medium"
+
+
+class HintIn(BaseModel):
+    partial: str = ""      # what the candidate has said so far
+
+
+class HintOut(BaseModel):
+    text: str
+    used: int              # hints used in this interview
+    left: int              # questions still without a hint
 
 
 class AnswerIn(BaseModel):
@@ -189,9 +201,10 @@ def start_interview(body: StartIn, db: Session = Depends(get_db), user: User = D
     if not questions:
         raise HTTPException(status_code=409, detail="Your questions for this topic aren't ready yet. "
                                                     "Upload your resume in Profile and try again in a minute.")
-    plan = make_plan(questions, _asked_before(db, user, body.category))
-    iv = Interview(user_id=user.id, category=body.category, persona=body.persona, plan=plan, turns=[],
-                   current=0, follow_ups=0, status=InterviewStatus.ACTIVE)
+    level = body.level if body.level in LEVELS else "medium"
+    plan = make_plan(questions, _asked_before(db, user, body.category), level=level)
+    iv = Interview(user_id=user.id, category=body.category, persona=body.persona, level=level, plan=plan,
+                   turns=[], hints=[], current=0, follow_ups=0, status=InterviewStatus.ACTIVE)
     db.add(iv)
     name = _first_name(user)
     idx = _say(iv, "question", [(greeting(name, body.persona, body.category, len(plan)), True),
@@ -253,6 +266,29 @@ def answer(interview_id: uuid.UUID, body: AnswerIn, db: Session = Depends(get_db
     db.commit()
     _voice(iv, idx, speech, early)
     return _turn_out(iv, idx)
+
+
+@router.post("/{interview_id}/hint", response_model=HintOut)
+def hint(interview_id: uuid.UUID, body: HintIn, db: Session = Depends(get_db),
+         user: User = Depends(get_current_user)) -> HintOut:
+    """One nudge per main question (asking again returns the same one). The report notes hints used."""
+    iv = _get(db, user, interview_id)
+    if iv.status != InterviewStatus.ACTIVE:
+        raise HTTPException(status_code=409, detail="This interview has already ended.")
+    hints = list(iv.hints or [])
+    existing = next((h for h in hints if h["q"] == iv.current), None)
+    if existing is None:
+        asked = [t["text"] for t in iv.turns if t["q"] == iv.current and t["role"] == "interviewer"]
+        try:
+            text = make_hint(asked[-1] if asked else iv.plan[iv.current]["question"], iv.plan[iv.current],
+                             body.partial)
+        except Exception:
+            raise HTTPException(status_code=503, detail="Couldn't get a hint right now. Try again in a moment.")
+        existing = {"q": iv.current, "text": text, "at": _now().isoformat()}
+        iv.hints = [*hints, existing]
+        db.commit()
+    used = len(iv.hints)
+    return HintOut(text=existing["text"], used=used, left=max(0, len(iv.plan) - used))
 
 
 @router.post("/{interview_id}/end", response_model=InterviewSummaryOut)

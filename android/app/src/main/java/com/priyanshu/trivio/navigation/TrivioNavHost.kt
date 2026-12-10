@@ -31,6 +31,8 @@ import com.priyanshu.trivio.feature.auth.LoginScreen
 import com.priyanshu.trivio.feature.home.HomeScreen
 import com.priyanshu.trivio.feature.interview.InterviewScreen
 import com.priyanshu.trivio.feature.interviews.InterviewsScreen
+import com.priyanshu.trivio.feature.match.MatchDetailScreen
+import com.priyanshu.trivio.feature.match.MatchScreen
 import com.priyanshu.trivio.feature.profile.ProfileScreen
 import com.priyanshu.trivio.feature.progress.ProgressScreen
 import com.priyanshu.trivio.feature.report.ReportScreen
@@ -69,6 +71,12 @@ fun TrivioNavHost(navController: NavHostController = rememberNavController()) {
                         onOpenReport = { navController.navigate(ReportRoute(it)) },
                     )
                 }
+                composable<MatchRoute> {
+                    MatchScreen(onOpen = { navController.navigate(MatchDetailRoute(it)) })
+                }
+                composable<MatchDetailRoute> {
+                    MatchDetailScreen(onBack = { navController.popBackStack() })
+                }
                 composable<ProgressRoute> {
                     ProgressScreen(onPractice = { navController.navigate(SetupRoute(it?.name)) })
                 }
@@ -76,8 +84,8 @@ fun TrivioNavHost(navController: NavHostController = rememberNavController()) {
                 composable<SetupRoute> {
                     SetupScreen(
                         onClose = { navController.popBackStack() },
-                        onStart = { category, personaId ->
-                            navController.navigate(InterviewRoute(category.name, personaId)) {
+                        onStart = { category, round ->
+                            navController.navigate(InterviewRoute(category.name, round.personaId, round.level.apiKey)) {
                                 popUpTo(SetupRoute::class) { inclusive = true }
                             }
                         },

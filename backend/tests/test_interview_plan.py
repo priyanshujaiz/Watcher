@@ -27,7 +27,28 @@ def test_plan_mixes_difficulty_easiest_first():
     levels = [q["difficulty"] for q in plan]
     assert len(plan) == MAIN_QUESTIONS
     assert levels == sorted(levels, key=["easy", "medium", "hard"].index)
-    assert levels.count("easy") == 2 and levels.count("medium") == 2 and levels.count("hard") == 1
+    assert levels.count("easy") == 1 and levels.count("medium") == 3 and levels.count("hard") == 1
+
+
+def test_level_changes_the_mix():
+    easy = [q["difficulty"] for q in make_plan(bank(), rng=random.Random(4), level="easy")]
+    hard = [q["difficulty"] for q in make_plan(bank(), rng=random.Random(4), level="hard")]
+    assert "hard" not in easy and easy.count("easy") == 3
+    assert "easy" not in hard and hard.count("hard") == 2   # the bank only has 2 hard: medium fills in
+
+
+def test_job_match_drops_invented_quotes_and_caps_edits():
+    from app.job_match import JobMatchResult, Suggestion, tidy
+
+    resume = "Built a FastAPI service handling 6,000 events per second with Kafka and Redis."
+    s = lambda cur: Suggestion(section="X", current=cur, suggested="y", reason="r", keywords=[])  # noqa: E731
+    r = JobMatchResult(role="SDE", company=None, score_before=50, score_after=40, summary="", matched=[], missing=[],
+                       suggestions=[s("Built a FastAPI service handling 6,000 events per second"),
+                                    s("Led a team of 12 engineers at Google")] + [s("")] * 6, gaps=[])
+    out = tidy(r, resume)
+    assert len(out.suggestions) == 5 and out.suggestions[0].current.startswith("Built")
+    assert all("Google" not in x.current for x in out.suggestions)
+    assert out.score_after >= out.score_before
 
 
 def test_second_interview_uses_fresh_questions():

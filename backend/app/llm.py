@@ -38,7 +38,8 @@ class LLM(ABC):
 
     @abstractmethod
     def generate(self, prompt: str, *, system: str | None = None, model: str | None = None,
-                 effort: str = "medium", max_tokens: int = 16000) -> str: ...
+                 effort: str = "medium", max_tokens: int = 16000, timeout: float | None = None) -> str:
+        """timeout: seconds before giving up (no retries), for calls the user is waiting on."""
 
     @abstractmethod
     def stream(self, messages: list[dict], *, system: str | None = None, model: str | None = None,
@@ -77,8 +78,9 @@ class OpenAILLM(LLM):
                     return part.refusal
         return None
 
-    def generate(self, prompt, *, system=None, model=None, effort="medium", max_tokens=16000):
-        r = self._client.responses.create(
+    def generate(self, prompt, *, system=None, model=None, effort="medium", max_tokens=16000, timeout=None):
+        client = self._client.with_options(timeout=timeout, max_retries=0) if timeout else self._client
+        r = client.responses.create(
             model=model or self.model,
             instructions=system,
             input=prompt,
@@ -166,8 +168,9 @@ class ClaudeLLM(LLM):
         if message.stop_reason == "refusal":
             raise LLMRefused(getattr(message.stop_details, "explanation", None) or "Request declined")
 
-    def generate(self, prompt, *, system=None, model=None, effort="medium", max_tokens=16000):
-        m = self._client.beta.messages.create(
+    def generate(self, prompt, *, system=None, model=None, effort="medium", max_tokens=16000, timeout=None):
+        client = self._client.with_options(timeout=timeout, max_retries=0) if timeout else self._client
+        m = client.beta.messages.create(
             max_tokens=max_tokens, messages=[{"role": "user", "content": prompt}],
             **self._common(model, effort, system),
         )

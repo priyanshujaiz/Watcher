@@ -48,9 +48,79 @@ interface TrivioApi {
     @GET("interviews/{id}")
     suspend fun interview(@Path("id") id: String): InterviewDetailDto
 
+    /** A short nudge for the current question (at most one per question). */
+    @POST("interviews/{id}/hint")
+    suspend fun hint(@Path("id") id: String, @Body body: HintRequestDto): HintDto
+
     @GET("progress")
     suspend fun progress(): ProgressDto
+
+    // ----- job match: resume vs a job description -----
+
+    /** Starts an analysis in the background; poll [match] until status is ready. */
+    @POST("matches")
+    suspend fun createMatch(@Body body: MatchCreateDto): MatchSummaryDto
+
+    @GET("matches")
+    suspend fun matches(): List<MatchSummaryDto>
+
+    @GET("matches/{id}")
+    suspend fun match(@Path("id") id: String): MatchDetailDto
+
+    @DELETE("matches/{id}")
+    suspend fun deleteMatch(@Path("id") id: String)
 }
+
+@Serializable
+data class HintRequestDto(val partial: String = "")
+
+@Serializable
+data class HintDto(val text: String, val used: Int, val left: Int)
+
+@Serializable
+data class MatchCreateDto(val description: String)
+
+@Serializable
+data class MatchSummaryDto(
+    val id: String,
+    val status: String,                // processing | ready | failed
+    val role: String? = null,
+    val company: String? = null,
+    @SerialName("score_before") val scoreBefore: Int? = null,
+    @SerialName("score_after") val scoreAfter: Int? = null,
+    @SerialName("created_at") val createdAt: String,
+)
+
+@Serializable
+data class MatchDetailDto(
+    val id: String,
+    val status: String,
+    val error: String? = null,
+    @SerialName("created_at") val createdAt: String,
+    val result: MatchResultDto? = null,
+)
+
+@Serializable
+data class MatchResultDto(
+    val role: String,
+    val company: String? = null,
+    @SerialName("score_before") val scoreBefore: Int,
+    @SerialName("score_after") val scoreAfter: Int,
+    val summary: String,
+    val matched: List<String> = emptyList(),
+    val missing: List<String> = emptyList(),
+    val suggestions: List<SuggestionDto> = emptyList(),
+    val gaps: List<String> = emptyList(),
+)
+
+@Serializable
+data class SuggestionDto(
+    val section: String,
+    val current: String,
+    val suggested: String,
+    val reason: String,
+    val keywords: List<String> = emptyList(),
+)
 
 @Serializable
 data class ProgressDto(
@@ -72,7 +142,7 @@ data class TopicProgressDto(
 data class CategoryProgressDto(val category: String, val average: Int, val latest: Int, val interviews: Int)
 
 @Serializable
-data class StartInterviewDto(val category: String, val persona: String)
+data class StartInterviewDto(val category: String, val persona: String, val level: String = "medium")
 
 @Serializable
 data class AnswerDto(val text: String)

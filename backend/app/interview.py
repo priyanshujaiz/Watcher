@@ -55,6 +55,24 @@ PERSONAS = {
                  "they think. If they are stuck, your follow-up gives a small hint.",
         "tts": "A patient, supportive interviewer speaking to a student. Gentle and clear.",
     },
+    "manager": {
+        "title": "Hiring Manager",
+        "intro": "hiring manager",
+        "voice": "verse",
+        "style": "You are an engineering hiring manager. You care about impact, ownership, decisions under "
+                 "constraints and how the candidate works with others. You follow up for concrete results, "
+                 "numbers and the candidate's own part in the story.",
+        "tts": "A thoughtful, direct engineering manager. Warm, measured and businesslike.",
+    },
+}
+
+LEVELS = ("easy", "medium", "hard")
+
+# How many main questions of each difficulty an interview at a given level asks.
+LEVEL_MIX = {
+    "easy": {"easy": 3, "medium": 2, "hard": 0},
+    "medium": {"easy": 1, "medium": 3, "hard": 1},
+    "hard": {"easy": 0, "medium": 2, "hard": 3},
 }
 
 CATEGORY_LABELS = {
@@ -71,13 +89,14 @@ DIFFICULTY_ORDER = {"easy": 0, "medium": 1, "hard": 2}
 
 
 def make_plan(bank_questions: list[dict], asked_before: dict[str, int] | None = None,
-              rng: random.Random | None = None) -> list[dict]:
+              rng: random.Random | None = None, level: str = "medium") -> list[dict]:
     """
-    Up to MAIN_QUESTIONS questions, easier first, mixing difficulties.
+    Up to MAIN_QUESTIONS questions, easier first, with a difficulty mix set by [level].
 
     asked_before maps question text -> how many past interviews asked it. Fresh questions are used
     first; once the bank is used up, the least-asked ones come back. Ties are broken randomly, so
-    two interviews in the same category don't start the same way.
+    two interviews in the same category don't start the same way. If the bank lacks enough
+    questions of a difficulty, the nearest difficulty fills in.
     """
     rng = rng or random.Random()
     asked_before = asked_before or {}
@@ -85,18 +104,23 @@ def make_plan(bank_questions: list[dict], asked_before: dict[str, int] | None = 
     rng.shuffle(qs)
     qs.sort(key=lambda q: asked_before.get(q.question, 0))   # stable: shuffled within each usage count
 
-    # Fill a difficulty mix (about 2 easy, 2 medium, 1 hard), then top up from whatever is left.
-    want = {"easy": 2, "medium": 2, "hard": 1}
+    want = dict(LEVEL_MIX.get(level, LEVEL_MIX["medium"]))
+    used = lambda q: asked_before.get(q.question, 0)  # noqa: E731
+    fresh = min((used(q) for q in qs), default=0)
     picked: list[BankQuestion] = []
+    # The level's mix, from the least-asked questions only...
     for q in qs:
-        if want.get(q.difficulty, 0) > 0 and len(picked) < MAIN_QUESTIONS:
+        if used(q) == fresh and want.get(q.difficulty, 0) > 0 and len(picked) < MAIN_QUESTIONS:
             picked.append(q)
             want[q.difficulty] -= 1
-    for q in qs:
+    # ...then top up: least asked first, then the difficulty closest to the level.
+    target = DIFFICULTY_ORDER.get(level, 1)
+    rest = sorted((q for q in qs if q not in picked),
+                  key=lambda q: (used(q), abs(DIFFICULTY_ORDER.get(q.difficulty, 1) - target)))
+    for q in rest:
         if len(picked) >= MAIN_QUESTIONS:
             break
-        if q not in picked:
-            picked.append(q)
+        picked.append(q)
     picked.sort(key=lambda q: DIFFICULTY_ORDER.get(q.difficulty, 1))
     return [q.model_dump() for q in picked]
 
@@ -214,6 +238,32 @@ def decide(pid: str, question: dict, exchange: list[dict], follow_ups_left: int,
     else:
         d.follow_up = single_question(d.follow_up)
     return d
+
+
+HINT_SYSTEM = """You are a mock interviewer giving the candidate a hint because they asked for one.
+Give ONE short nudge (max 22 words) that points them toward the next step of a good answer.
+Never give the answer itself, never list all the points, never mention that a hint has a cost.
+Target the most important point their answer so far has not covered. Speak directly to them ("Think about ...")."""
+
+
+def make_hint(question_text: str, question: dict, partial: str) -> str:
+    """A nudge for the question being answered. partial = what the candidate has said so far."""
+    from app.llm import get_llm
+
+    q = BankQuestion.model_validate(question)
+    prompt = (
+        f"Question being answered: {question_text}\n"
+        f"A strong answer covers: {'; '.join(q.expected_points)}\n"
+        f"The candidate's answer so far: {partial.strip() or '(nothing yet)'}"
+    )
+    llm = get_llm()
+    text = " ".join(llm.generate(prompt, system=HINT_SYSTEM, model=llm.live_model, effort=llm.live_effort,
+                                 max_tokens=200, timeout=10).split())
+    # Rarely the model repeats its sentence back to back: keep one copy.
+    half = len(text) // 2
+    if len(text) % 2 == 0 and text[:half] == text[half:]:
+        text = text[:half]
+    return text
 
 
 def single_question(text: str) -> str:

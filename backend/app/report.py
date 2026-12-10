@@ -53,9 +53,11 @@ Score these axes exactly: {', '.join(AXES)}.
 Score bands: 85+ excellent, 70-84 good, 50-69 fair, below 50 needs work."""
 
 
-def build_report(category: str, persona_id: str, plan: list[dict], turns: list[dict]) -> InterviewReport:
+def build_report(category: str, persona_id: str, plan: list[dict], turns: list[dict],
+                 hints: list[dict] | None = None) -> InterviewReport:
     from app.llm import get_llm
 
+    hinted = {h["q"]: h["text"] for h in hints or []}
     lines = []
     for i, q in enumerate(plan):
         qt = [t for t in turns if t.get("q") == i]
@@ -63,6 +65,9 @@ def build_report(category: str, persona_id: str, plan: list[dict], turns: list[d
             continue
         lines.append(f"\n### Question {i + 1} (Topic: {q['topic']}): {q['question']}\n"
                      f"Expected points: {'; '.join(q['expected_points'])}")
+        if i in hinted:
+            lines.append(f"(The candidate asked for a hint on this question: \"{hinted[i]}\". Note it in "
+                         f"went_well/missed and score the parts the hint gave away a little lower.)")
         for t in qt:
             who = "Interviewer" if t["role"] == "interviewer" else "Candidate"
             lines.append(f"{who}: {t['text']}")

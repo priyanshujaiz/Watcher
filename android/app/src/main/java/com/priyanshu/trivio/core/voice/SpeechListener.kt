@@ -28,6 +28,7 @@ class SpeechListener @Inject constructor(@ApplicationContext private val context
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var active = false
+    private var compat = false  // true once the on-device / continuous mode failed on this phone
     private val committed = StringBuilder()
 
     private val _text = MutableStateFlow("")
@@ -42,6 +43,15 @@ class SpeechListener @Inject constructor(@ApplicationContext private val context
     val error: StateFlow<String?> = _error.asStateFlow()
 
     val isAvailable: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context)
+
+    private companion object {
+        /** Errors that mean "the on-device / continuous mode isn't supported", not "no speech at all". */
+        val FAST_MODE_ERRORS = setOf(
+            SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE, SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+            SpeechRecognizer.ERROR_SERVER, SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT,
+            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+        )
+    }
 
     fun start() {
         stopRecognizer()
@@ -77,8 +87,9 @@ class SpeechListener @Inject constructor(@ApplicationContext private val context
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             // On-device recognition: words show up faster and nothing waits on the network.
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // Not every phone has the offline language pack; [compat] falls back to the standard mode.
+            if (!compat) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            if (!compat && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 // Android 13+: one continuous session that hands back each phrase as it ends,
                 // instead of stopping at every pause. It ends only after a long silence.
                 putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION,
@@ -128,6 +139,13 @@ class SpeechListener @Inject constructor(@ApplicationContext private val context
         override fun onEndOfSegmentedSession() = restartSoon()
 
         override fun onError(error: Int) {
+            if (!compat && error in FAST_MODE_ERRORS) {
+                // The fast on-device / continuous mode isn't available here: use the standard mode.
+                compat = true
+                stopRecognizer()
+                if (active) main.postDelayed({ listen() }, 100)
+                return
+            }
             when (error) {
                 // A previous session hadn't fully stopped: start over with a fresh recogniser.
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> {
@@ -139,7 +157,8 @@ class SpeechListener @Inject constructor(@ApplicationContext private val context
                     _error.value = "Microphone permission is off. Type your answer instead."
                 }
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
-                SpeechRecognizer.ERROR_SERVER, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> {
+                SpeechRecognizer.ERROR_SERVER, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> {
                     active = false
                     _error.value = "Speech recognition isn't available right now. Type your answer instead."
                 }

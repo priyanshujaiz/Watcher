@@ -6,24 +6,29 @@ enum class Category(val label: String, val blurb: String, val apiKey: String) {
     DSA("DSA", "Data structures, algorithms and problem solving, out loud", "dsa"),
     SYSTEM_DESIGN("System Design", "Design scalable systems, often your own projects at scale", "system_design"),
     ARCHITECTURE("Architecture", "Patterns, trade-offs and how your code is structured", "architecture"),
-    BEHAVIORAL("Behavioral", "Teamwork, ownership and your story. Pairs well with the HR interviewer", "behavioral");
+    BEHAVIORAL("Behavioral", "Teamwork, ownership, conflict and your story", "behavioral");
 
     companion object {
         fun fromApi(key: String): Category? = entries.firstOrNull { it.apiKey == key }
     }
 }
 
-enum class Difficulty(val label: String) { EASY("Easy"), MEDIUM("Medium"), HARD("Hard") }
+enum class Difficulty(val label: String, val apiKey: String) { EASY("Easy", "easy"), MEDIUM("Medium", "medium"), HARD("Hard", "hard") }
 
-/** Who is interviewing: changes tone, depth and strictness. */
-data class Persona(
-    val id: String,
+/**
+ * One way to run an interview in a category: who interviews (persona, which sets tone and voice)
+ * and at what level (which sets how hard the questions are).
+ */
+data class Round(
+    val personaId: String,      // backend persona: senior, hr, intern, manager
+    val level: Difficulty,
     val title: String,
     val tagline: String,
     val style: String,
-    val difficulty: Difficulty,
     val focus: List<String>,
-)
+) {
+    val key: String get() = "$personaId-${level.apiKey}"
+}
 
 data class InterviewSummary(
     val id: String,
@@ -85,6 +90,42 @@ data class InterviewerTurn(
 )
 
 enum class Trend { UP, FLAT, DOWN, NEW }
+
+/** A nudge for the current question. [left] = hints still available in this interview. */
+data class Hint(val text: String, val used: Int, val left: Int)
+
+// ------------------------------------------------------------------ job match
+
+data class MatchSummary(
+    val id: String,
+    val ready: Boolean,
+    val failed: Boolean,
+    val role: String?,
+    val company: String?,
+    val scoreBefore: Int?,
+    val scoreAfter: Int?,
+    val dateLabel: String,
+)
+
+data class Suggestion(val section: String, val current: String, val suggested: String, val reason: String, val keywords: List<String>)
+
+data class MatchResult(
+    val role: String,
+    val company: String?,
+    val scoreBefore: Int,
+    val scoreAfter: Int,
+    val summary: String,
+    val matched: List<String>,
+    val missing: List<String>,
+    val suggestions: List<Suggestion>,
+    val gaps: List<String>,
+)
+
+sealed interface MatchState {
+    data object Working : MatchState
+    data class Ready(val result: MatchResult) : MatchState
+    data class Failed(val message: String) : MatchState
+}
 
 data class TopicProgress(
     val topic: String,

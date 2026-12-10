@@ -102,13 +102,29 @@ class Interview(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     category: Mapped[str] = mapped_column(String(30))
     persona: Mapped[str] = mapped_column(String(20))
+    level: Mapped[str] = mapped_column(String(10), default="medium")   # easy | medium | hard
     status: Mapped[str] = mapped_column(String(20), default=InterviewStatus.ACTIVE)
     plan: Mapped[list] = mapped_column(JSONB)
     turns: Mapped[list] = mapped_column(JSONB, default=list)
     current: Mapped[int] = mapped_column(Integer, default=0)          # index of the main question in play
     follow_ups: Mapped[int] = mapped_column(Integer, default=0)       # follow-ups asked on the current question
+    hints: Mapped[list] = mapped_column(JSONB, default=list)          # [{"q": int, "text": str, "at": iso}]
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     report_status: Mapped[str | None] = mapped_column(String(20))      # generating | ready | failed
     report: Mapped[dict | None] = mapped_column(JSONB)
     score: Mapped[int | None] = mapped_column(Integer)
+
+
+class JobMatch(Base):
+    """The resume checked against one job description: a few precise edits to fit the role."""
+
+    __tablename__ = "job_matches"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    description: Mapped[str] = mapped_column(Text)                  # the pasted job description
+    status: Mapped[str] = mapped_column(String(20), default=ResumeStatus.PROCESSING)  # processing|ready|failed
+    error: Mapped[str | None] = mapped_column(Text)
+    result: Mapped[dict | None] = mapped_column(JSONB)               # JobMatchResult as JSON
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

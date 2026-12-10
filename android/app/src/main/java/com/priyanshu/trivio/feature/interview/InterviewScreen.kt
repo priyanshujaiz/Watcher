@@ -41,6 +41,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
@@ -166,7 +168,7 @@ fun InterviewScreen(
             if (s.error != null) {
                 ErrorCard(s.error!!, onRetry = viewModel::retry)
             } else {
-                Captions(s, onTyped = viewModel::onTyped)
+                Captions(s, onTyped = viewModel::onTyped, onHint = viewModel::requestHint)
             }
             Controls(
                 s,
@@ -208,7 +210,7 @@ private fun Progress(s: InterviewUiState) {
 }
 
 @Composable
-private fun Captions(s: InterviewUiState, onTyped: (String) -> Unit) {
+private fun Captions(s: InterviewUiState, onTyped: (String) -> Unit, onHint: () -> Unit) {
     Column(Modifier.padding(horizontal = PagePadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (s.caption.isNotBlank()) {
             AnimatedContent(
@@ -219,10 +221,12 @@ private fun Captions(s: InterviewUiState, onTyped: (String) -> Unit) {
                 // The current turn grows with the voice; a turn fading out stays whole.
                 val shown = if (caption == s.caption) s.captionShown else caption.length
                 SurfaceCard(modifier = Modifier.animateContentSize()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.AutoAwesome, null, tint = TrivioColors.Violet, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(s.personaTitle, style = MaterialTheme.typography.labelMedium, color = TrivioColors.Violet)
+                        Text(s.personaTitle, style = MaterialTheme.typography.labelMedium, color = TrivioColors.Violet,
+                            modifier = Modifier.weight(1f))
+                        if (s.phase == Phase.LISTENING && s.nudge == null) HintButton(s.nudgeLoading, onHint)
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -231,6 +235,7 @@ private fun Captions(s: InterviewUiState, onTyped: (String) -> Unit) {
                         color = if (shown <= 0) TrivioColors.Muted else TrivioColors.Ink,
                         modifier = Modifier.heightIn(max = 170.dp).verticalScroll(rememberAutoScroll()),
                     )
+                    s.nudge?.let { NudgeBox(it) }
                 }
             }
         }
@@ -276,6 +281,44 @@ private fun Captions(s: InterviewUiState, onTyped: (String) -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** "Hint" pill on the question card: one nudge per question, never the answer. */
+@Composable
+private fun HintButton(loading: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(TrivioColors.FairTint)
+            .clickable(enabled = !loading, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (loading) {
+            CircularProgressIndicator(color = TrivioColors.Fair, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+        } else {
+            Icon(Icons.Rounded.Lightbulb, null, tint = TrivioColors.Fair, modifier = Modifier.size(16.dp))
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(if (loading) "Thinking…" else "Hint", style = MaterialTheme.typography.labelMedium, color = TrivioColors.Ink)
+    }
+}
+
+@Composable
+private fun NudgeBox(text: String) {
+    Spacer(Modifier.height(10.dp))
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(TrivioColors.FairTint)
+            .padding(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(Icons.Rounded.Lightbulb, null, tint = TrivioColors.Fair, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = TrivioColors.Ink)
     }
 }
 

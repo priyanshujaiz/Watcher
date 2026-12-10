@@ -1,33 +1,72 @@
 package com.priyanshu.trivio.data.repository
 
-import com.priyanshu.trivio.data.model.Difficulty
-import com.priyanshu.trivio.data.model.Persona
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
+import com.priyanshu.trivio.data.model.Category
+import com.priyanshu.trivio.data.model.Difficulty.EASY
+import com.priyanshu.trivio.data.model.Difficulty.HARD
+import com.priyanshu.trivio.data.model.Difficulty.MEDIUM
+import com.priyanshu.trivio.data.model.Round
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** The three interviewer personas. */
+/** Rounds per category: each pairs an interviewer who fits the topic with a question level. */
 @Singleton
 class FakeInterviewRepository @Inject constructor() : InterviewRepository {
 
-    override fun personas(): Flow<List<Persona>> = flowOf(
-        listOf(
-            Persona(
-                "senior", "Senior Engineer", "Goes deep and asks why",
-                "Pushes on trade-offs and follows up until the answer is solid.",
-                Difficulty.HARD, listOf("Depth", "Trade-offs"),
-            ),
-            Persona(
-                "hr", "HR Interviewer", "Friendly and focused on you",
-                "Looks for clear stories about teamwork, ownership and goals.",
-                Difficulty.EASY, listOf("Communication", "Behaviour"),
-            ),
-            Persona(
-                "intern", "Internship Interviewer", "Fundamentals first",
-                "Checks basics and how you think, with hints when you are stuck.",
-                Difficulty.MEDIUM, listOf("Basics", "Thinking aloud"),
-            ),
+    override fun rounds(category: Category): List<Round> = when (category) {
+        Category.PROJECTS -> listOf(
+            Round("intern", EASY, "Project walkthrough", "Explain what you built",
+                "Walks through your projects step by step and checks you can explain every part.",
+                listOf("Clarity", "Basics")),
+            Round("manager", MEDIUM, "Impact and ownership", "Hiring Manager",
+                "Asks what you owned, how you measured results and what you would do differently.",
+                listOf("Impact", "Decisions")),
+            Round("senior", HARD, "Technical deep dive", "Senior Engineer",
+                "Picks one design choice at a time and asks why, until the trade-off is clear.",
+                listOf("Depth", "Trade-offs")),
         )
-    )
+        Category.DSA -> listOf(
+            Round("intern", EASY, "Warm-up", "Internship Interviewer",
+                "Classic problems at a steady pace. Gives small hints when you are stuck.",
+                listOf("Fundamentals", "Hints")),
+            Round("senior", MEDIUM, "Coding round", "Senior Engineer",
+                "Typical interview problems. Expects an approach, its complexity and edge cases.",
+                listOf("Approach", "Complexity")),
+            Round("senior", HARD, "Hard round", "Senior Engineer",
+                "Harder problems and optimisation follow-ups, like a top-company onsite.",
+                listOf("Optimise", "Edge cases")),
+        )
+        Category.SYSTEM_DESIGN -> listOf(
+            Round("intern", EASY, "Design basics", "Internship Interviewer",
+                "Components, data flow and storage for small systems, one step at a time.",
+                listOf("Components", "Data flow")),
+            Round("senior", MEDIUM, "Design round", "Senior Engineer",
+                "Design a real system end to end and defend your choices.",
+                listOf("Trade-offs", "Storage")),
+            Round("senior", HARD, "Scale and failure", "Senior Engineer",
+                "Takes your design to millions of users and asks what breaks first.",
+                listOf("Scaling", "Failures")),
+        )
+        Category.ARCHITECTURE -> listOf(
+            Round("intern", EASY, "Code structure", "Internship Interviewer",
+                "How your code is organised into modules, layers and APIs.",
+                listOf("Modules", "APIs")),
+            Round("senior", MEDIUM, "Architecture review", "Senior Engineer",
+                "Patterns, boundaries and testing in your own projects.",
+                listOf("Patterns", "Testing")),
+            Round("senior", HARD, "Hard trade-offs", "Senior Engineer",
+                "Concurrency, reliability and the decisions you would revisit.",
+                listOf("Concurrency", "Reliability")),
+        )
+        Category.BEHAVIORAL -> listOf(
+            Round("hr", EASY, "Getting to know you", "HR Interviewer",
+                "Your story, motivation and why this role. Friendly and relaxed.",
+                listOf("Story", "Motivation")),
+            Round("manager", MEDIUM, "Ownership and teamwork", "Hiring Manager",
+                "Concrete examples of ownership and collaboration, using the STAR method.",
+                listOf("STAR", "Teamwork")),
+            Round("manager", HARD, "Tough questions", "Hiring Manager",
+                "Conflict, failure and pressure. Follows up until the example is specific.",
+                listOf("Conflict", "Failure")),
+        )
+    }
 }

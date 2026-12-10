@@ -54,7 +54,8 @@ import com.priyanshu.trivio.core.designsystem.components.icon
 import com.priyanshu.trivio.core.designsystem.theme.TrivioColors
 import com.priyanshu.trivio.data.model.Category
 import com.priyanshu.trivio.data.model.Difficulty
-import com.priyanshu.trivio.data.model.Persona
+import com.priyanshu.trivio.data.model.Round
+import androidx.compose.runtime.key
 import androidx.lifecycle.SavedStateHandle
 import androidx.navigation.toRoute
 import com.priyanshu.trivio.data.model.BankInfo
@@ -71,28 +72,26 @@ import javax.inject.Inject
 @HiltViewModel
 class SetupViewModel @Inject constructor(
     savedState: SavedStateHandle,
-    repo: InterviewRepository,
+    private val repo: InterviewRepository,
     profiles: ProfileRepository,
 ) : ViewModel() {
     /** Preselected category (e.g. from Progress → practise weak topics). */
     val initialCategory: Category =
         savedState.toRoute<SetupRoute>().category?.let { runCatching { Category.valueOf(it) }.getOrNull() } ?: Category.PROJECTS
 
-    val personas: StateFlow<List<Persona>> =
-        repo.personas().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    fun rounds(category: Category): List<Round> = repo.rounds(category)
 
     val bank: StateFlow<BankInfo?> = profiles.profile.map { it?.bank }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 }
 
-/** Pick a category and an interviewer, then start. */
+/** Pick a category, then one of its rounds (interviewer + level), then start. */
 @Composable
 fun SetupScreen(
     onClose: () -> Unit,
-    onStart: (Category, String) -> Unit,
+    onStart: (Category, Round) -> Unit,
     viewModel: SetupViewModel = hiltViewModel(),
 ) {
-    val personas by viewModel.personas.collectAsStateWithLifecycle()
     val bank by viewModel.bank.collectAsStateWithLifecycle()
     var category by remember { mutableStateOf(viewModel.initialCategory) }
 
@@ -130,10 +129,9 @@ fun SetupScreen(
             )
         }
 
-        if (personas.isNotEmpty()) {
-            PersonaPager(personas, category, onStart, Modifier.weight(1f))
-        } else {
-            Spacer(Modifier.weight(1f))
+        // A fresh pager per category, so switching modes shows that mode's rounds from the first.
+        key(category) {
+            RoundPager(viewModel.rounds(category), category, onStart, Modifier.weight(1f))
         }
     }
 }
@@ -170,14 +168,14 @@ private fun CategoryChips(selected: Category, onSelect: (Category) -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PersonaPager(
-    personas: List<Persona>,
+private fun RoundPager(
+    rounds: List<Round>,
     category: Category,
-    onStart: (Category, String) -> Unit,
+    onStart: (Category, Round) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val pager = rememberPagerState { personas.size }
-    val current = personas[pager.currentPage]
+    val pager = rememberPagerState { rounds.size }
+    val current = rounds[pager.currentPage]
 
     Column(modifier.fillMaxWidth()) {
         HorizontalPager(
@@ -186,14 +184,14 @@ private fun PersonaPager(
             pageSpacing = 12.dp,
             modifier = Modifier.weight(1f),
         ) { page ->
-            PersonaCard(personas[page], isCurrent = page == pager.currentPage)
+            RoundCard(rounds[page], isCurrent = page == pager.currentPage)
         }
         // Page dots
         Row(
             Modifier.fillMaxWidth().padding(vertical = 14.dp),
             horizontalArrangement = Arrangement.Center,
         ) {
-            personas.indices.forEach { i ->
+            rounds.indices.forEach { i ->
                 val active = i == pager.currentPage
                 Box(
                     Modifier
@@ -206,8 +204,8 @@ private fun PersonaPager(
         }
         Column(Modifier.padding(horizontal = PagePadding).padding(bottom = 12.dp)) {
             PrimaryButton(
-                text = "Start with ${current.title}",
-                onClick = { onStart(category, current.id) },
+                text = "Start ${current.title.lowercase().replaceFirstChar { it.uppercase() }}",
+                onClick = { onStart(category, current) },
                 trailingIcon = Icons.AutoMirrored.Rounded.ArrowForward,
             )
             Spacer(Modifier.height(8.dp))
@@ -223,7 +221,7 @@ private fun PersonaPager(
 }
 
 @Composable
-private fun PersonaCard(persona: Persona, isCurrent: Boolean) {
+private fun RoundCard(round: Round, isCurrent: Boolean) {
     Column(
         Modifier
             .fillMaxSize()
@@ -236,24 +234,25 @@ private fun PersonaCard(persona: Persona, isCurrent: Boolean) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            DifficultyTag(persona.difficulty)
+            DifficultyTag(round.level)
         }
         Spacer(Modifier.weight(0.3f))
         TrivioOrb(size = 150.dp, animated = isCurrent)
         Spacer(Modifier.weight(0.3f))
-        Text(persona.title, style = MaterialTheme.typography.headlineSmall, color = TrivioColors.Ink)
+        Text(round.title, style = MaterialTheme.typography.headlineSmall, color = TrivioColors.Ink,
+            textAlign = TextAlign.Center)
         Spacer(Modifier.height(4.dp))
-        Text(persona.tagline, style = MaterialTheme.typography.bodyMedium, color = TrivioColors.Violet)
+        Text(round.tagline, style = MaterialTheme.typography.bodyMedium, color = TrivioColors.Violet)
         Spacer(Modifier.height(10.dp))
         Text(
-            persona.style,
+            round.style,
             style = MaterialTheme.typography.bodySmall,
             color = TrivioColors.Muted,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            persona.focus.forEach { Pill(it, container = TrivioColors.Surface) }
+            round.focus.forEach { Pill(it, container = TrivioColors.Surface) }
         }
         Spacer(Modifier.weight(0.2f))
     }
