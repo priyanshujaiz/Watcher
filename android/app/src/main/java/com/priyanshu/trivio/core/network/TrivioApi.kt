@@ -9,6 +9,7 @@ import retrofit2.http.GET
 import retrofit2.http.Multipart
 import retrofit2.http.POST
 import retrofit2.http.Part
+import retrofit2.http.Path
 
 /** Backend API. Endpoints are added phase by phase. */
 interface TrivioApi {
@@ -29,7 +30,101 @@ interface TrivioApi {
 
     @DELETE("github")
     suspend fun disconnectGitHub(): ProfileDto
+
+    // ----- interviews -----
+
+    @POST("interviews")
+    suspend fun startInterview(@Body body: StartInterviewDto): TurnDto
+
+    @POST("interviews/{id}/answer")
+    suspend fun answer(@Path("id") id: String, @Body body: AnswerDto): TurnDto
+
+    @POST("interviews/{id}/end")
+    suspend fun endInterview(@Path("id") id: String): InterviewSummaryDto
+
+    @GET("interviews")
+    suspend fun interviews(): List<InterviewSummaryDto>
+
+    @GET("interviews/{id}")
+    suspend fun interview(@Path("id") id: String): InterviewDetailDto
 }
+
+@Serializable
+data class StartInterviewDto(val category: String, val persona: String)
+
+@Serializable
+data class AnswerDto(val text: String)
+
+@Serializable
+data class TurnDto(
+    @SerialName("interview_id") val interviewId: String,
+    val turn: Int,
+    val text: String,
+    val kind: String,
+    @SerialName("question_number") val questionNumber: Int,
+    @SerialName("total_questions") val totalQuestions: Int,
+    val asked: Int,
+    val done: Boolean,
+)
+
+@Serializable
+data class InterviewSummaryDto(
+    val id: String,
+    val category: String,
+    val persona: String,
+    @SerialName("persona_title") val personaTitle: String,
+    val title: String,
+    @SerialName("started_at") val startedAt: String,
+    @SerialName("duration_min") val durationMin: Int,
+    @SerialName("questions_answered") val questionsAnswered: Int = 0,
+    @SerialName("report_status") val reportStatus: String? = null,
+    val score: Int? = null,
+)
+
+@Serializable
+data class InterviewDetailDto(
+    val id: String,
+    val category: String,
+    val persona: String,
+    @SerialName("persona_title") val personaTitle: String,
+    val title: String,
+    @SerialName("started_at") val startedAt: String,
+    @SerialName("duration_min") val durationMin: Int,
+    @SerialName("report_status") val reportStatus: String? = null,
+    val score: Int? = null,
+    val report: ReportDto? = null,
+)
+
+@Serializable
+data class ReportDto(
+    val overall: Int,
+    val verdict: String,
+    val summary: String,
+    val axes: List<AxisDto> = emptyList(),
+    val strengths: List<String> = emptyList(),
+    val improvements: List<ImprovementDto> = emptyList(),
+    val questions: List<QuestionReviewDto> = emptyList(),
+    val topics: List<TopicScoreDto> = emptyList(),
+)
+
+@Serializable
+data class AxisDto(val name: String, val score: Int, val comment: String)
+
+@Serializable
+data class ImprovementDto(val concept: String, val tip: String)
+
+@Serializable
+data class QuestionReviewDto(
+    val question: String,
+    @SerialName("answer_summary") val answerSummary: String,
+    val score: Int,
+    @SerialName("went_well") val wentWell: String? = null,
+    val missed: List<String> = emptyList(),
+    @SerialName("better_answer") val betterAnswer: String,
+)
+
+@Serializable
+data class TopicScoreDto(val topic: String, val score: Int)
 
 @Serializable
 data class GitHubConnectDto(val username: String)

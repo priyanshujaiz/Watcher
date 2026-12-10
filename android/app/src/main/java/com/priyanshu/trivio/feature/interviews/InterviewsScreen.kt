@@ -34,7 +34,11 @@ import com.priyanshu.trivio.core.designsystem.components.TrivioOrb
 import com.priyanshu.trivio.core.designsystem.components.icon
 import com.priyanshu.trivio.core.designsystem.theme.TrivioColors
 import com.priyanshu.trivio.data.model.InterviewSummary
-import com.priyanshu.trivio.data.repository.InterviewRepository
+import com.priyanshu.trivio.data.repository.SessionRepository
+import com.priyanshu.trivio.core.designsystem.components.Pill
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -42,9 +46,17 @@ import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
 @HiltViewModel
-class InterviewsViewModel @Inject constructor(repo: InterviewRepository) : ViewModel() {
-    val history: StateFlow<List<InterviewSummary>?> =
-        repo.history().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+class InterviewsViewModel @Inject constructor(private val sessions: SessionRepository) : ViewModel() {
+    val history: StateFlow<List<InterviewSummary>?> = sessions.history
+
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+
+    init { refresh() }
+
+    fun refresh() {
+        viewModelScope.launch { _error.value = sessions.refreshHistory().exceptionOrNull()?.message }
+    }
 }
 
 /** All past interviews, newest first. */
@@ -55,7 +67,8 @@ fun InterviewsScreen(
     viewModel: InterviewsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.history.collectAsStateWithLifecycle()
-    val history = state ?: return
+    val error by viewModel.error.collectAsStateWithLifecycle()
+    val history = state.orEmpty()
 
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
@@ -70,7 +83,11 @@ fun InterviewsScreen(
             }
         }
         item { PrimaryButton("New interview", onClick = onStartInterview, trailingIcon = Icons.Rounded.Add) }
-        if (history.isEmpty()) {
+        if (error != null && state == null) {
+            item {
+                Text(error!!, style = MaterialTheme.typography.bodyMedium, color = TrivioColors.Weak)
+            }
+        } else if (history.isEmpty()) {
             item { EmptyHistory() }
         } else {
             items(history, key = { it.id }) { interview ->
@@ -78,7 +95,7 @@ fun InterviewsScreen(
                     title = interview.title,
                     subtitle = "${interview.category.label} with ${interview.personaTitle}\n${interview.dateLabel} · ${interview.durationMin} min",
                     leading = { IconBadge(interview.category.icon) },
-                    trailing = { ScorePill(interview.score) },
+                    trailing = { interview.score?.let { ScorePill(it) } ?: Pill("Writing…") },
                     onClick = { onOpenReport(interview.id) },
                 )
             }

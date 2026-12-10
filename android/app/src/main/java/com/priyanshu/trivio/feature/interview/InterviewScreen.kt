@@ -1,5 +1,9 @@
 package com.priyanshu.trivio.feature.interview
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -12,35 +16,38 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,111 +55,62 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.priyanshu.trivio.core.designsystem.components.FlowTopBar
 import com.priyanshu.trivio.core.designsystem.components.PagePadding
 import com.priyanshu.trivio.core.designsystem.components.SurfaceCard
 import com.priyanshu.trivio.core.designsystem.components.TrivioOrb
 import com.priyanshu.trivio.core.designsystem.components.VoiceWave
 import com.priyanshu.trivio.core.designsystem.theme.TrivioColors
-import com.priyanshu.trivio.data.model.Category
-import com.priyanshu.trivio.data.repository.InterviewRepository
-import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.delay
-import javax.inject.Inject
-import kotlin.random.Random
 
-@HiltViewModel
-class InterviewViewModel @Inject constructor(private val repo: InterviewRepository) : ViewModel() {
-    fun questions(category: Category, personaId: String) = repo.questions(category, personaId)
-    fun personaTitle(personaId: String) = when (personaId) {
-        "hr" -> "HR Interviewer"
-        "intern" -> "Internship Interviewer"
-        else -> "Senior Engineer"
-    }
-}
-
-/** Who is talking right now. Drives the orb, the wave and the mic button. */
-private enum class Turn { INTERVIEWER, CANDIDATE }
-
-/**
- * Live interview. In Phase 1 the voice is simulated (the orb "speaks" each question for a few
- * seconds); Phase 6 adds the real engine and Phase 8 the real voice.
- */
+/** Live mock interview: the orb speaks each question, you answer by voice (or typing). */
 @Composable
 fun InterviewScreen(
-    category: Category,
-    personaId: String,
-    onEnd: () -> Unit,
+    onFinished: (interviewId: String) -> Unit,
     onClose: () -> Unit,
     viewModel: InterviewViewModel = hiltViewModel(),
 ) {
-    val questions = remember(category, personaId) { viewModel.questions(category, personaId) }
-    val personaTitle = remember(personaId) { viewModel.personaTitle(personaId) }
-    var index by remember { mutableIntStateOf(0) }
-    var turn by remember { mutableStateOf(Turn.INTERVIEWER) }
-    var micOn by remember { mutableStateOf(true) }
-    var seconds by remember { mutableIntStateOf(0) }
-    var level by remember { mutableFloatStateOf(0f) }
+    val s by viewModel.state.collectAsStateWithLifecycle()
+    val level by viewModel.level.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
-    // Session timer
+    // Microphone permission: ask once; without it the interview continues by typing.
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        viewModel.onMicPermission(granted)
+    }
     LaunchedEffect(Unit) {
-        while (true) { delay(1_000); seconds++ }
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) viewModel.onMicPermission(true) else askMic.launch(Manifest.permission.RECORD_AUDIO)
     }
-    // Simulated voice: interviewer speaks ~3.5 s per question, then it's the candidate's turn.
-    LaunchedEffect(index, turn, micOn) {
-        if (turn == Turn.INTERVIEWER) {
-            repeat(28) { level = 0.35f + Random.nextFloat() * 0.65f; delay(125) }
-            level = 0f
-            turn = Turn.CANDIDATE
-        } else {
-            while (true) {
-                level = if (micOn) 0.15f + Random.nextFloat() * 0.5f else 0f
-                delay(160)
-            }
-        }
-    }
+    LaunchedEffect(s.finishedId) { s.finishedId?.let(onFinished) }
+    LaunchedEffect(s.closed) { if (s.closed) onClose() }
 
     Box(
         Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(TrivioColors.Canvas, Color(0xFFE6EAF8)))),
     ) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
             FlowTopBar(
                 title = "Interview",
-                subtitle = personaTitle,
+                subtitle = s.personaTitle,
                 navIcon = Icons.Rounded.Close,
                 navLabel = "Leave interview",
-                onNav = onClose,
+                onNav = viewModel::endInterview,
                 trailing = {
                     Text(
-                        "%d:%02d".format(seconds / 60, seconds % 60),
+                        "%d:%02d".format(s.seconds / 60, s.seconds % 60),
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = TrivioColors.Muted,
                     )
                 },
             )
-
-            // Progress through the questions
-            Column(Modifier.padding(horizontal = PagePadding, vertical = 6.dp)) {
-                Text(
-                    "Question ${index + 1} of ${questions.size}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TrivioColors.Muted,
-                )
-                Spacer(Modifier.height(8.dp))
-                LinearProgressIndicator(
-                    progress = { (index + 1f) / questions.size },
-                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
-                    color = TrivioColors.Violet,
-                    trackColor = TrivioColors.Line,
-                    strokeCap = StrokeCap.Round,
-                    drawStopIndicator = {},
-                )
-            }
+            Progress(s)
 
             // The interviewer
             Column(
@@ -160,85 +118,179 @@ fun InterviewScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                TrivioOrb(size = 280.dp, level = if (turn == Turn.INTERVIEWER) level else 0f)
+                val orbSize = if (s.typing && s.phase == Phase.LISTENING) 150.dp else 240.dp
+                TrivioOrb(size = orbSize, level = if (s.phase == Phase.SPEAKING) level else 0f)
                 Spacer(Modifier.height(8.dp))
                 VoiceWave(
-                    level = level,
-                    color = if (turn == Turn.CANDIDATE) TrivioColors.Violet else TrivioColors.Faint,
+                    level = if (s.phase == Phase.SPEAKING || s.phase == Phase.LISTENING) level else 0f,
+                    color = if (s.phase == Phase.LISTENING) TrivioColors.Violet else TrivioColors.Faint,
                     modifier = Modifier.padding(horizontal = 64.dp),
                 )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    when {
-                        turn == Turn.INTERVIEWER -> "$personaTitle is speaking"
-                        micOn -> "Listening… answer in your own words"
-                        else -> "Mic is off"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TrivioColors.Muted,
-                )
+                Spacer(Modifier.height(10.dp))
+                Text(statusText(s), style = MaterialTheme.typography.bodySmall, color = TrivioColors.Muted)
             }
 
-            // Caption of the current question
+            if (s.error != null) {
+                ErrorCard(s.error!!, onRetry = viewModel::retry)
+            } else {
+                Captions(s, onTyped = viewModel::onTyped)
+            }
+            Controls(
+                s,
+                onEnd = viewModel::endInterview,
+                onMain = viewModel::onMainButton,
+                onToggleTyping = viewModel::toggleTyping,
+            )
+        }
+    }
+}
+
+private fun statusText(s: InterviewUiState): String = when (s.phase) {
+    Phase.STARTING -> "Preparing your interview…"
+    Phase.SPEAKING -> "${s.personaTitle} is speaking · tap skip to answer now"
+    Phase.LISTENING -> if (s.typing) "Type your answer, then tap Done" else "Listening… take your time, tap Done when finished"
+    Phase.THINKING -> "Thinking…"
+    Phase.FINISHING -> "Wrapping up…"
+}
+
+@Composable
+private fun Progress(s: InterviewUiState) {
+    Column(Modifier.padding(horizontal = PagePadding, vertical = 6.dp)) {
+        Text(
+            if (s.totalQuestions == 0) "Getting ready" else
+                "Question ${s.questionNumber} of ${s.totalQuestions}" + if (s.isFollowUp) " · follow-up" else "",
+            style = MaterialTheme.typography.labelMedium,
+            color = TrivioColors.Muted,
+        )
+        Spacer(Modifier.height(8.dp))
+        LinearProgressIndicator(
+            progress = { if (s.totalQuestions == 0) 0f else s.questionNumber.toFloat() / s.totalQuestions },
+            modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+            color = TrivioColors.Violet,
+            trackColor = TrivioColors.Line,
+            strokeCap = StrokeCap.Round,
+            drawStopIndicator = {},
+        )
+    }
+}
+
+@Composable
+private fun Captions(s: InterviewUiState, onTyped: (String) -> Unit) {
+    Column(Modifier.padding(horizontal = PagePadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (s.caption.isNotBlank()) {
             AnimatedContent(
-                targetState = index,
+                targetState = s.caption,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
-                label = "question",
-                modifier = Modifier.padding(horizontal = PagePadding),
-            ) { i ->
+                label = "caption",
+            ) { caption ->
                 SurfaceCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.AutoAwesome, null, tint = TrivioColors.Violet, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(personaTitle, style = MaterialTheme.typography.labelMedium, color = TrivioColors.Violet)
+                        Text(s.personaTitle, style = MaterialTheme.typography.labelMedium, color = TrivioColors.Violet)
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text(questions[i], style = MaterialTheme.typography.bodyLarge, color = TrivioColors.Ink)
-                }
-            }
-
-            // Controls: end · mic · next
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = PagePadding, vertical = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                ControlButton(Icons.Rounded.Stop, "End interview", onClick = onEnd)
-                FilledIconButton(
-                    onClick = { micOn = !micOn },
-                    modifier = Modifier.size(76.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = if (micOn) TrivioColors.Violet else TrivioColors.Ink,
-                        contentColor = Color.White,
-                    ),
-                ) {
-                    Icon(
-                        if (micOn) Icons.Rounded.Mic else Icons.Rounded.MicOff,
-                        contentDescription = if (micOn) "Mute microphone" else "Unmute microphone",
-                        modifier = Modifier.size(32.dp),
+                    Text(
+                        caption,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = TrivioColors.Ink,
+                        modifier = Modifier.heightIn(max = 170.dp).verticalScroll(rememberScrollState()),
                     )
                 }
-                ControlButton(
-                    Icons.AutoMirrored.Rounded.ArrowForward,
-                    if (index == questions.lastIndex) "Finish interview" else "Next question",
-                    onClick = {
-                        if (index == questions.lastIndex) onEnd()
-                        else { index++; turn = Turn.INTERVIEWER }
-                    },
+            }
+        }
+        if (s.phase == Phase.LISTENING || s.phase == Phase.THINKING) {
+            if (s.typing && s.phase == Phase.LISTENING) {
+                OutlinedTextField(
+                    value = s.answer,
+                    onValueChange = onTyped,
+                    placeholder = { Text("Type your answer…") },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp, max = 160.dp),
+                    shape = MaterialTheme.shapes.large,
                 )
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.large)
+                        .background(TrivioColors.VioletTint)
+                        .padding(14.dp),
+                ) {
+                    Text(
+                        s.answer.ifBlank { "Start speaking…" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (s.answer.isBlank()) TrivioColors.Muted else TrivioColors.Ink,
+                        modifier = Modifier.heightIn(max = 110.dp).verticalScroll(rememberScrollState()),
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ControlButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun ErrorCard(message: String, onRetry: () -> Unit) {
+    SurfaceCard(modifier = Modifier.padding(horizontal = PagePadding)) {
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = TrivioColors.Weak)
+        TextButton(onClick = onRetry) { Text("Try again", color = TrivioColors.Violet) }
+    }
+}
+
+@Composable
+private fun Controls(s: InterviewUiState, onEnd: () -> Unit, onMain: () -> Unit, onToggleTyping: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = PagePadding, vertical = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        ControlButton(Icons.Rounded.Stop, "End", onClick = onEnd)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            val busy = s.phase == Phase.STARTING || s.phase == Phase.THINKING || s.phase == Phase.FINISHING
+            FilledIconButton(
+                onClick = onMain,
+                enabled = !busy,
+                modifier = Modifier.size(76.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = TrivioColors.Violet,
+                    contentColor = Color.White,
+                    disabledContainerColor = TrivioColors.VioletTint,
+                ),
+            ) {
+                when {
+                    busy -> CircularProgressIndicator(color = TrivioColors.Violet, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
+                    s.phase == Phase.SPEAKING -> Icon(Icons.Rounded.SkipNext, "Skip to answering", Modifier.size(32.dp))
+                    else -> Icon(Icons.Rounded.Check, "Done answering", Modifier.size(34.dp))
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                when {
+                    s.phase == Phase.SPEAKING -> "Skip"
+                    s.phase == Phase.LISTENING -> "Done"
+                    else -> " "
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = TrivioColors.Muted,
+            )
+        }
+        ControlButton(
+            if (s.typing) Icons.Rounded.Mic else Icons.Rounded.Keyboard,
+            if (s.typing) "Speak" else "Type",
+            enabled = s.voiceAvailable,
+            onClick = onToggleTyping,
+        )
+    }
+}
+
+@Composable
+private fun ControlButton(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         IconButton(
             onClick = onClick,
+            enabled = enabled,
             modifier = Modifier.size(56.dp).background(TrivioColors.Surface, CircleShape),
         ) {
-            Icon(icon, contentDescription = label, tint = TrivioColors.Ink)
+            Icon(icon, contentDescription = label, tint = if (enabled) TrivioColors.Ink else TrivioColors.Faint)
         }
         Spacer(Modifier.height(6.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, color = TrivioColors.Muted)

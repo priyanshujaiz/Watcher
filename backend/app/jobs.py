@@ -218,3 +218,35 @@ def build_question_bank_job(user_id: str) -> dict:
         return {"ready": done, "failed": failed, "seconds": round(time.perf_counter() - start, 1)}
     finally:
         db.close()
+
+
+def build_report_job(interview_id: str) -> dict:
+    """Writes the evaluation report for a finished interview."""
+    import logging
+    import uuid
+
+    from app.db import SessionLocal
+    from app.models import Interview
+    from app.report import build_report
+
+    log = logging.getLogger("trivio.jobs")
+    db = SessionLocal()
+    try:
+        iv = db.get(Interview, uuid.UUID(interview_id))
+        if iv is None:
+            return {"error": "interview not found"}
+        start = time.perf_counter()
+        try:
+            report = build_report(iv.category, iv.persona, iv.plan, iv.turns)
+        except Exception:
+            log.exception("Report failed for %s", interview_id)
+            iv.report_status = "failed"
+            db.commit()
+            raise
+        iv.report = report.model_dump()
+        iv.score = max(0, min(100, report.overall))
+        iv.report_status = "ready"
+        db.commit()
+        return {"score": iv.score, "seconds": round(time.perf_counter() - start, 1)}
+    finally:
+        db.close()

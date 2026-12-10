@@ -26,9 +26,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.toRoute
 import com.priyanshu.trivio.core.designsystem.theme.TrivioColors
-import com.priyanshu.trivio.data.model.Category
 import com.priyanshu.trivio.feature.auth.LoginScreen
 import com.priyanshu.trivio.feature.home.HomeScreen
 import com.priyanshu.trivio.feature.interview.InterviewScreen
@@ -85,14 +83,11 @@ fun TrivioNavHost(navController: NavHostController = rememberNavController()) {
                         },
                     )
                 }
-                composable<InterviewRoute> { entry ->
-                    val route = entry.toRoute<InterviewRoute>()
+                composable<InterviewRoute> {
+                    // InterviewViewModel reads category + persona from the route.
                     InterviewScreen(
-                        category = Category.valueOf(route.category),
-                        personaId = route.personaId,
-                        onEnd = {
-                            // Placeholder: show the latest report until real reports exist.
-                            navController.navigate(ReportRoute("i3")) {
+                        onFinished = { id ->
+                            navController.navigate(ReportRoute(id)) {
                                 popUpTo(InterviewRoute::class) { inclusive = true }
                             }
                         },

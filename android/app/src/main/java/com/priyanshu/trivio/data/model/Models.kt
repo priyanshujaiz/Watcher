@@ -32,12 +32,23 @@ data class InterviewSummary(
     val personaTitle: String,
     val dateLabel: String,
     val durationMin: Int,
-    val score: Int,
+    val score: Int?,              // null while the report is being written
 )
 
 data class ScoreAxis(val name: String, val description: String, val score: Int)
 
 data class Improvement(val concept: String, val tip: String)
+
+data class QuestionReview(
+    val question: String,
+    val answerSummary: String,
+    val score: Int,
+    val wentWell: String?,
+    val missed: List<String>,
+    val betterAnswer: String,
+)
+
+data class TopicScore(val topic: String, val score: Int)
 
 data class Report(
     val id: String,
@@ -45,9 +56,32 @@ data class Report(
     val subtitle: String,
     val overall: Int,
     val verdict: String,
+    val summary: String,
     val axes: List<ScoreAxis>,
     val strengths: List<String>,
     val improvements: List<Improvement>,
+    val questions: List<QuestionReview>,
+    val topics: List<TopicScore>,
+)
+
+/** Report screen state: the report may still be being written. */
+sealed interface ReportState {
+    data object Loading : ReportState
+    data object Generating : ReportState
+    data class Ready(val report: Report) : ReportState
+    data class Failed(val message: String) : ReportState
+}
+
+/** One thing the interviewer says. */
+data class InterviewerTurn(
+    val interviewId: String,
+    val turn: Int,
+    val text: String,
+    val isFollowUp: Boolean,
+    val questionNumber: Int,
+    val totalQuestions: Int,
+    val asked: Int,
+    val done: Boolean,
 )
 
 enum class Trend { UP, FLAT, DOWN }

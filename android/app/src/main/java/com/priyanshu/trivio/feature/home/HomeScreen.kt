@@ -56,6 +56,8 @@ import javax.inject.Inject
 import com.priyanshu.trivio.data.model.Category
 import com.priyanshu.trivio.data.model.ResumeStatus
 import com.priyanshu.trivio.data.repository.ProfileRepository
+import com.priyanshu.trivio.data.repository.SessionRepository
+import com.priyanshu.trivio.core.designsystem.components.Pill
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -64,13 +66,21 @@ import kotlinx.coroutines.launch
 class HomeViewModel @Inject constructor(
     repo: InterviewRepository,
     private val profiles: ProfileRepository,
+    private val sessions: SessionRepository,
 ) : ViewModel() {
-    /** Interview stats are still sample data; the greeting and status line come from the real profile. */
+    /** Greeting from the profile; stats and recent interviews from real interview history. */
     val state: StateFlow<HomeSummary?> =
-        combine(repo.home(), profiles.profile) { home, profile ->
-            home.copy(
+        combine(profiles.profile, sessions.history, repo.topics()) { profile, history, topics ->
+            val scored = history.orEmpty().mapNotNull { it.score }   // newest first
+            HomeSummary(
                 firstName = profile?.firstName ?: "there",
-                questionBankReady = profile?.resume?.status == ResumeStatus.READY,
+                readiness = if (scored.isEmpty()) 0 else scored.take(5).average().toInt(),
+                weeklyChange = if (scored.size >= 2) scored[0] - scored[1] else 0,
+                interviewsDone = history.orEmpty().size,
+                averageScore = if (scored.isEmpty()) 0 else scored.average().toInt(),
+                weakTopics = topics.count { it.score < 60 },
+                questionBankReady = profile?.bank?.total?.let { it > 0 } == true,
+                recent = history.orEmpty().take(3),
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -91,6 +101,7 @@ class HomeViewModel @Inject constructor(
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
     init {
+        viewModelScope.launch { sessions.refreshHistory() }
         viewModelScope.launch {
             profiles.refresh()
             profiles.awaitParsing()
@@ -145,7 +156,7 @@ fun HomeScreen(
                 title = interview.title,
                 subtitle = "${interview.category.label} · ${interview.dateLabel} · ${interview.durationMin} min",
                 leading = { IconBadge(interview.category.icon) },
-                trailing = { ScorePill(interview.score) },
+                trailing = { interview.score?.let { ScorePill(it) } ?: Pill("Writing…", container = TrivioColors.Canvas, content = TrivioColors.Muted) },
                 onClick = { onOpenReport(interview.id) },
             )
         }
@@ -192,14 +203,16 @@ private fun ReadinessCard(home: HomeSummary, onClick: () -> Unit) {
                     val change = home.weeklyChange
                     Text(
                         when {
-                            change > 0 -> "Up $change points this week"
-                            change < 0 -> "Down ${-change} points this week"
-                            else -> "Same as last week"
+                            home.interviewsDone == 0 -> "No interviews yet"
+                            change > 0 -> "Up $change points since last time"
+                            change < 0 -> "Down ${-change} points since last time"
+                            else -> "Keep going"
                         },
                         style = MaterialTheme.typography.titleMedium, color = Color.White)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Based on your last ${home.interviewsDone} interviews. Fix your weak topics to climb faster.",
+                        if (home.interviewsDone == 0) "Do your first mock interview to see how ready you are."
+                        else "Based on your last ${minOf(home.interviewsDone, 5)} interview${if (home.interviewsDone == 1) "" else "s"}. Fix weak topics to climb faster.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.85f),
                     )

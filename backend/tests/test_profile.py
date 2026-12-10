@@ -34,3 +34,13 @@ def test_github_rejects_bad_username():
 def test_profile_has_github_and_bank_fields():
     body = client.get("/profile").json()
     assert "github" in body and "question_bank" in body
+
+
+def test_interview_rejects_unknown_category():
+    r = client.post("/interviews", json={"category": "cooking", "persona": "senior"})
+    assert r.status_code == 422
+
+
+def test_interview_404_for_unknown_id():
+    r = client.get("/interviews/00000000-0000-0000-0000-000000000000")
+    assert r.status_code == 404

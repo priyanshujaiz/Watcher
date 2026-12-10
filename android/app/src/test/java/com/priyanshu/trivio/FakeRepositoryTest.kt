@@ -2,18 +2,21 @@ package com.priyanshu.trivio
 
 import com.priyanshu.trivio.data.model.Category
 import com.priyanshu.trivio.data.repository.FakeInterviewRepository
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class FakeRepositoryTest {
-    private val repo = FakeInterviewRepository()
+    @Test
+    fun personasMatchBackendIds() = runBlocking {
+        val ids = FakeInterviewRepository().personas().first().map { it.id }.toSet()
+        assertEquals(setOf("senior", "hr", "intern"), ids)
+    }
 
     @Test
-    fun everyCategoryHasQuestionsWithinTheTenQuestionCap() {
-        Category.entries.forEach { category ->
-            val questions = repo.questions(category, "senior")
-            assertTrue("$category has no questions", questions.isNotEmpty())
-            assertTrue("$category has more than 10 questions", questions.size <= 10)
-        }
+    fun everyCategoryMapsToABackendKey() {
+        Category.entries.forEach { assertNotNull(Category.fromApi(it.apiKey)) }
     }
 }
