@@ -10,6 +10,9 @@ redis==8.2.0
 rq==3.1.0
 anthropic==2.19.0
 openai==3.66.0
+pypdf==7.3.1
+fonttools==4.69.1
+python-multipart==0.0.34
 
 # Dev / tests
 pytest==9.2.0

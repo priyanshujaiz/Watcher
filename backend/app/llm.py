@@ -10,6 +10,7 @@ Three ways to call the model:
 `effort` is "low" | "medium" | "high": how much the model reasons before answering.
 """
 
+import base64
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from typing import TypeVar
@@ -46,7 +47,9 @@ class LLM(ABC):
 
     @abstractmethod
     def structured(self, prompt: str, schema: type[T], *, system: str | None = None,
-                   model: str | None = None, effort: str = "medium", max_tokens: int = 16000) -> T: ...
+                   model: str | None = None, effort: str = "medium", max_tokens: int = 16000,
+                   pdf: bytes | None = None) -> T:
+        """pdf: optional PDF file sent alongside the prompt (e.g. a scanned resume)."""
 
 
 # ---------------------------------------------------------------- OpenAI (Responses API)
@@ -97,11 +100,19 @@ class OpenAILLM(LLM):
             if (why := self._refusal(s.get_final_response())) is not None:
                 raise LLMRefused(why)
 
-    def structured(self, prompt, schema, *, system=None, model=None, effort="medium", max_tokens=16000):
+    def structured(self, prompt, schema, *, system=None, model=None, effort="medium", max_tokens=16000, pdf=None):
+        if pdf is not None:
+            data = base64.standard_b64encode(pdf).decode()
+            input_ = [{"role": "user", "content": [
+                {"type": "input_file", "filename": "document.pdf", "file_data": f"data:application/pdf;base64,{data}"},
+                {"type": "input_text", "text": prompt},
+            ]}]
+        else:
+            input_ = prompt
         r = self._client.responses.parse(
             model=model or self.model,
             instructions=system,
-            input=prompt,
+            input=input_,
             text_format=schema,
             reasoning={"effort": effort},
             max_output_tokens=max_tokens,
@@ -160,9 +171,16 @@ class ClaudeLLM(LLM):
             yield from s.text_stream
             self._check(s.get_final_message())
 
-    def structured(self, prompt, schema, *, system=None, model=None, effort="medium", max_tokens=16000):
+    def structured(self, prompt, schema, *, system=None, model=None, effort="medium", max_tokens=16000, pdf=None):
+        content = prompt
+        if pdf is not None:
+            content = [
+                {"type": "document", "source": {"type": "base64", "media_type": "application/pdf",
+                                                "data": base64.standard_b64encode(pdf).decode()}},
+                {"type": "text", "text": prompt},
+            ]
         m = self._client.beta.messages.parse(
-            max_tokens=max_tokens, messages=[{"role": "user", "content": prompt}],
+            max_tokens=max_tokens, messages=[{"role": "user", "content": content}],
             output_format=schema, **self._common(model, effort, system),
         )
         self._check(m)

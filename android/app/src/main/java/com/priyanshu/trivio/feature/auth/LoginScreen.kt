@@ -24,7 +24,7 @@ import com.priyanshu.trivio.core.designsystem.components.TrivioOrb
 import com.priyanshu.trivio.core.designsystem.theme.TrivioColors
 import com.priyanshu.trivio.core.designsystem.theme.TrivioTheme
 
-/** Welcome + sign in. Real Google sign-in arrives in Phase 3; for now the button just continues. */
+/** Welcome screen. No sign-in for the demo: the app uses one built-in user. */
 @Composable
 fun LoginScreen(onContinue: () -> Unit) {
     Column(
@@ -56,12 +56,12 @@ fun LoginScreen(onContinue: () -> Unit) {
         Spacer(Modifier.weight(1.2f))
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             PrimaryButton(
-                text = "Continue with Google",
+                text = "Get started",
                 onClick = onContinue,
                 trailingIcon = Icons.AutoMirrored.Rounded.ArrowForward,
             )
             Text(
-                "Your resume and code are only used to prepare your interviews.",
+                "No account needed. Your resume is only used to prepare your interviews.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TrivioColors.Faint,
                 textAlign = TextAlign.Center,

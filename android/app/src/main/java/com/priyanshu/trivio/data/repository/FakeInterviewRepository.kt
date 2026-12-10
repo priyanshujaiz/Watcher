@@ -6,7 +6,6 @@ import com.priyanshu.trivio.data.model.HomeSummary
 import com.priyanshu.trivio.data.model.Improvement
 import com.priyanshu.trivio.data.model.InterviewSummary
 import com.priyanshu.trivio.data.model.Persona
-import com.priyanshu.trivio.data.model.Profile
 import com.priyanshu.trivio.data.model.Report
 import com.priyanshu.trivio.data.model.ScoreAxis
 import com.priyanshu.trivio.data.model.TopicProgress
@@ -28,7 +27,7 @@ class FakeInterviewRepository @Inject constructor() : InterviewRepository {
 
     override fun home(): Flow<HomeSummary> = flowOf(
         HomeSummary(
-            firstName = "Priyanshu",
+            firstName = "there",  // replaced by the real name from ProfileRepository
             readiness = 64,
             weeklyChange = 8,
             interviewsDone = history.size,
@@ -85,17 +84,6 @@ class FakeInterviewRepository @Inject constructor() : InterviewRepository {
         )
     )
 
-    override fun profile(): Flow<Profile> = flowOf(
-        Profile(
-            name = "Priyanshu Ranjan",
-            targetRole = "Android Developer",
-            resumeFile = "Priyanshu_Resume.pdf",
-            resumeUpdated = "Updated Dec 8",
-            skills = listOf("Kotlin", "Jetpack Compose", "Room", "Python", "FastAPI", "Git"),
-            githubUser = "priyanshujaiz",
-            reposAnalysed = 5,
-        )
-    )
 
     override fun personas(): Flow<List<Persona>> = flowOf(
         listOf(

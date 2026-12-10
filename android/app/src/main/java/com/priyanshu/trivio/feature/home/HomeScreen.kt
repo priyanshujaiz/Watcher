@@ -53,11 +53,33 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
+import com.priyanshu.trivio.data.model.ResumeStatus
+import com.priyanshu.trivio.data.repository.ProfileRepository
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 @HiltViewModel
-class HomeViewModel @Inject constructor(repo: InterviewRepository) : ViewModel() {
+class HomeViewModel @Inject constructor(
+    repo: InterviewRepository,
+    private val profiles: ProfileRepository,
+) : ViewModel() {
+    /** Interview stats are still sample data; the greeting and status line come from the real profile. */
     val state: StateFlow<HomeSummary?> =
-        repo.home().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        combine(repo.home(), profiles.profile) { home, profile ->
+            home.copy(
+                firstName = profile?.firstName ?: "there",
+                questionBankReady = profile?.resume?.status == ResumeStatus.READY,
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val resumeStatus: StateFlow<ResumeStatus?> =
+        profiles.profile.map { it?.resume?.status }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    init {
+        viewModelScope.launch { profiles.refresh() }
+    }
 }
 
 @Composable
@@ -69,6 +91,7 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val resumeStatus by viewModel.resumeStatus.collectAsStateWithLifecycle()
     val home = state ?: return
 
     LazyColumn(
@@ -82,8 +105,11 @@ fun HomeScreen(
                 Text("Hi, ${home.firstName}", style = MaterialTheme.typography.headlineLarge, color = TrivioColors.Ink)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    if (home.questionBankReady) "Your question bank is ready. Let's practise."
-                    else "We're preparing questions from your profile.",
+                    when (resumeStatus) {
+                        ResumeStatus.READY -> "Your resume is ready. Let's practise."
+                        ResumeStatus.PROCESSING -> "We're reading your resume…"
+                        else -> "Add your resume in Profile for personalised questions."
+                    },
                     style = MaterialTheme.typography.bodyLarge,
                     color = TrivioColors.Violet,
                 )

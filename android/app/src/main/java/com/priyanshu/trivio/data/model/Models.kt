@@ -60,12 +60,48 @@ data class HomeSummary(
     val recent: List<InterviewSummary>,
 )
 
-data class Profile(
-    val name: String,
-    val targetRole: String,
-    val resumeFile: String?,
-    val resumeUpdated: String?,
-    val skills: List<String>,
-    val githubUser: String?,
-    val reposAnalysed: Int,
+// ----- Profile (real data from the backend, extracted from the uploaded resume) -----
+
+enum class ResumeStatus { PROCESSING, READY, FAILED }
+
+data class ResumeInfo(
+    val filename: String,
+    val status: ResumeStatus,
+    val error: String?,
+    val uploadedLabel: String,   // e.g. "Dec 10"
 )
+
+data class SkillItem(val name: String, val category: String)
+
+data class ProjectItem(
+    val name: String,
+    val period: String?,
+    val summary: String,
+    val tech: List<String>,
+    val highlights: List<String>,
+)
+
+data class ExperienceItem(
+    val role: String,
+    val organization: String,
+    val period: String?,
+    val highlights: List<String>,
+)
+
+data class EducationItem(val degree: String, val institution: String, val year: String?, val score: String?)
+
+data class Profile(
+    val name: String?,
+    val targetRole: String?,
+    val headline: String?,
+    val summary: String?,
+    val resume: ResumeInfo?,
+    val skills: List<SkillItem>,
+    val projects: List<ProjectItem>,
+    val experience: List<ExperienceItem>,
+    val education: List<EducationItem>,
+    val achievements: List<String>,
+) {
+    val firstName: String? get() = name?.trim()?.split(" ")?.firstOrNull()?.takeIf { it.isNotBlank() }
+    val hasParsedData: Boolean get() = skills.isNotEmpty() || projects.isNotEmpty()
+}

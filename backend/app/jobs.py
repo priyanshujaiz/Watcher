@@ -1,8 +1,8 @@
 """
 Background jobs (RQ on Redis). Run a worker with:  python -m app.worker
 
-Real jobs arrive in later phases: resume parsing (4), GitHub analysis and question
-banks (5), reports (7). Phase 2 ships two jobs that prove the pipeline works.
+Jobs: parse_resume_job (resume upload). Later: GitHub analysis, question banks, reports.
+ping_job / llm_ping_job are small checks that the pipeline and the AI key work.
 """
 
 import time
@@ -51,3 +51,48 @@ def llm_ping_job() -> dict:
         "reply": reply.strip(),
         "seconds": round(time.perf_counter() - start, 2),
     }
+
+
+def parse_resume_job(resume_id: str) -> dict:
+    """Reads the stored PDF, asks the AI for a structured profile, saves it on the resume row."""
+    import logging
+    import uuid
+    from datetime import UTC, datetime
+    from pathlib import Path
+
+    from app.db import SessionLocal
+    from app.models import Resume, ResumeStatus, User
+    from app.resume import MIN_TEXT_CHARS, extract_text, parse_resume
+
+    log = logging.getLogger("trivio.jobs")
+    db = SessionLocal()
+    try:
+        resume = db.get(Resume, uuid.UUID(resume_id))
+        if resume is None:
+            return {"error": "resume not found"}
+        start = time.perf_counter()
+        try:
+            pdf = Path(resume.stored_path).read_bytes()
+            text = extract_text(pdf)
+            resume.raw_text = text if len(text) >= MIN_TEXT_CHARS else None
+            profile = parse_resume(pdf, text)
+        except Exception:
+            log.exception("Resume parsing failed for %s", resume_id)
+            resume.status = ResumeStatus.FAILED
+            resume.error = "We couldn't read this resume. Try another PDF, or export it again from your editor."
+            db.commit()
+            raise
+
+        resume.parsed = profile.model_dump()
+        resume.status = ResumeStatus.READY
+        resume.error = None
+        resume.parsed_at = datetime.now(UTC)
+        user = db.get(User, resume.user_id)
+        if user is not None:
+            user.name = profile.name
+            user.target_role = profile.target_role
+        db.commit()
+        return {"resume_id": resume_id, "seconds": round(time.perf_counter() - start, 1),
+                "skills": len(profile.skills), "projects": len(profile.projects)}
+    finally:
+        db.close()
