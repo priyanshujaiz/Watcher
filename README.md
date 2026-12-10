@@ -37,7 +37,9 @@ what you're getting better at and what to practise next.
 | **GitHub analysis** | Enter a GitHub username. Trivio reads up to 6 relevant public repositories (resume projects first, forks skipped) and notes their architecture and key decisions. |
 | **Personalised question bank** | 50 questions across 5 interview types, written from your own projects and code: Projects, DSA, System Design, Software Architecture and Behavioral. |
 | **Live voice interviews** | The interviewer speaks each question with a natural AI voice, and the caption appears as it is spoken. You answer out loud (live transcript) or by typing. |
-| **Interviewer personas** | Senior Engineer (depth and trade-offs), HR (stories and teamwork), Internship Interviewer (fundamentals, gives hints). Each has its own voice. |
+| **Rounds per topic** | Each topic offers its own rounds, e.g. DSA: Warm-up (easy), Coding round (medium), Hard round. The level sets how hard the questions are. Interviewers: Senior Engineer, Hiring Manager, HR and Internship Interviewer, each with its own voice. |
+| **Hints** | Stuck? Tap **Hint** for one nudge per question (never the answer). The report notes where you used one. |
+| **Job match** | Paste a job description and get up to 5 exact edits to your resume (current line → suggested line → why), your fit before and after, and honest gaps. Nothing is invented. |
 | **Natural follow-ups** | Up to 5 main questions per interview, each with at most one follow-up, and never more than 10 questions in total. When to follow up depends on the question's difficulty. |
 | **Fresh questions** | Later interviews pick questions you haven't been asked yet, with an easy-to-hard mix, until the bank is used up. |
 | **Detailed report** | Overall score and verdict, scores by area, strengths, what to improve, and for every question what you missed and a stronger answer. Ready about 30 seconds after the interview. |
@@ -222,6 +224,8 @@ About 5 minutes, once the backend is running and the phone is connected:
    Tap **Skip** to interrupt the interviewer, and **End** to finish early.
 6. The **report** opens about 30 seconds later: score, areas, strengths, what to improve, and a review of every question.
 7. **Progress** shows each topic's score and trend. **Practise** starts an interview in your weakest area.
+8. **Job match** (middle tab): paste a job description, tap **Check my resume**, and about 30 seconds later
+   you get up to 5 edits with a Copy button for each.
 
 ---
 
@@ -317,6 +321,7 @@ cd android
 - [x] Live voice interviews with personas, follow-ups and live captions
 - [x] Detailed reports and a topic-level progress tracker
 - [ ] Adaptive question bank that learns from your reports (new questions on weak topics, difficulty that follows your level)
-- [ ] Resume tailoring to a job description (without inventing qualifications)
+- [x] Job match: resume edits for a job description (without inventing qualifications)
+- [x] Rounds per topic with real difficulty levels, and hints during interviews
 - [ ] Job openings feed from company career pages
 - [ ] Accounts and cloud hosting, so the phone works without the laptop
