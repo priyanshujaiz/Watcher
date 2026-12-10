@@ -55,6 +55,21 @@ release/
 *.litertlm
 models/
 
+# ===== Python (backend / voice-agent) =====
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+!.env.example
+
+# ===== Uploaded files / local data =====
+uploads/
+media/
+
 # ===== OS / editor =====
 .DS_Store
 Thumbs.db

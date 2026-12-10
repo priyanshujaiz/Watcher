@@ -1,18 +1,40 @@
-# Watcher
+# AI Interview Agent
 
-A private, on-device focus companion for Android.
+A personal AI-powered interview preparation app for Android.
 
-A small animated character stays on your screen. It learns your goals and the apps you overuse,
-tracks usage live, warns you gently and then more firmly as limits get close, blocks apps when
-time runs out, and reminds you of your tasks during the day. All data and AI processing stay on
-your device, using a small local language model.
+It reads your resume and GitHub projects, runs realistic voice mock interviews based on your own
+experience, gives a detailed report after each one, and tracks your weak topics over time.
+
+## Features (planned)
+- Resume and GitHub analysis → personalised interview questions
+- Live voice mock interviews (max 10 questions each) with follow-up questions
+- Interviewer personas: Senior Engineer, HR, Internship Interviewer
+- Categories: DSA, Project-Based, System Design, Software Architecture
+- Detailed evaluation report after every interview
+- Weakness tracker and targeted practice sessions
+- Resume tailoring to a job description (without inventing qualifications)
+- Job openings feed from company career pages
 
 ## Status
-Early development.
+Early development (MVP in progress).
+
+## Repo layout
+```
+android/       Android app (Kotlin + Jetpack Compose)        — coming in Phase 1
+backend/       API + background workers (Python, FastAPI)    — coming in Phase 2
+voice-agent/   Real-time voice interviewer (LiveKit Agents)  — coming later
+```
 
 ## Tech
-- Kotlin + Jetpack Compose
-- AccessibilityService + UsageStatsManager (usage tracking & blocking)
-- Overlay window (floating companion)
-- Room (local storage), WorkManager / AlarmManager (reminders)
-- On-device LLM (no cloud)
+- **Android:** Kotlin, Jetpack Compose, MVVM, Hilt, Retrofit, Room
+- **Backend:** FastAPI, Postgres + pgvector, Redis, background workers
+- **Voice:** LiveKit (WebRTC), streaming speech-to-text → LLM → text-to-speech
+
+## Development setup
+Requirements: Android Studio (latest stable), Android SDK, Docker Desktop, Python 3.12, Git.
+
+Backend virtual environment (Windows):
+```
+py -3.12 -m venv backend/.venv
+backend\.venv\Scripts\activate
+```
