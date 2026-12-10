@@ -64,6 +64,16 @@ PERSONAS = {
                  "numbers and the candidate's own part in the story.",
         "tts": "A thoughtful, direct engineering manager. Warm, measured and businesslike.",
     },
+    "sre": {
+        "title": "On-call Lead",
+        "intro": "on-call lead for this incident drill",
+        "voice": "onyx",
+        "style": "You are a calm, experienced site reliability lead running an incident drill on the candidate's "
+                 "own project. Treat each question as a live incident. Your follow-ups escalate the situation: "
+                 "the first fix has a side effect, a second component degrades, traffic doubles, or data is at "
+                 "risk. You want impact first, then detection, then mitigation, then prevention, one at a time.",
+        "tts": "A calm, focused incident commander speaking during a live outage. Clear, steady and brisk.",
+    },
 }
 
 LEVELS = ("easy", "medium", "hard")
@@ -78,6 +88,7 @@ LEVEL_MIX = {
 CATEGORY_LABELS = {
     "projects": "your projects", "dsa": "data structures and algorithms", "system_design": "system design",
     "architecture": "software architecture", "behavioral": "your experience and how you work with people",
+    "what_if": "what-if incidents on your own projects",
 }
 
 

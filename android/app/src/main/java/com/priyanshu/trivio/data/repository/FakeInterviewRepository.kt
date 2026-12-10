@@ -68,5 +68,16 @@ class FakeInterviewRepository @Inject constructor() : InterviewRepository {
                 "Conflict, failure and pressure. Follows up until the example is specific.",
                 listOf("Conflict", "Failure")),
         )
+        Category.WHAT_IF -> listOf(
+            Round("sre", EASY, "Single failure", "On-call Lead",
+                "One component of your project fails. What do users see, and what do you do first?",
+                listOf("Impact", "First fix")),
+            Round("sre", MEDIUM, "Incident drill", "On-call Lead",
+                "A failure under real load. Walk through impact, detection, mitigation and prevention.",
+                listOf("Detection", "Mitigation")),
+            Round("sre", HARD, "Cascading failure", "On-call Lead",
+                "One failure triggers the next. Every fix you suggest has a side effect to handle.",
+                listOf("Blast radius", "Trade-offs")),
+        )
     }
 }

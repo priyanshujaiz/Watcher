@@ -10,6 +10,7 @@ import retrofit2.http.Multipart
 import retrofit2.http.POST
 import retrofit2.http.Part
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 /** Backend API. Endpoints are added phase by phase. */
 interface TrivioApi {
@@ -69,7 +70,140 @@ interface TrivioApi {
 
     @DELETE("matches/{id}")
     suspend fun deleteMatch(@Path("id") id: String)
+
+    // ----- daily code quests -----
+
+    /** Today's quest (prepared in the background on first call) and the streak. */
+    @GET("quests/today")
+    suspend fun questToday(@Query("tz") tz: String): QuestTodayDto
+
+    @POST("quests/today/another")
+    suspend fun anotherQuest(@Query("tz") tz: String): QuestTodayDto
+
+    @GET("quests/{id}")
+    suspend fun quest(@Path("id") id: String): QuestDto
+
+    @POST("quests/{id}/answer")
+    suspend fun answerQuest(@Path("id") id: String, @Body body: QuestAnswerDto): QuestDto
+
+    // ----- open source (GSoC organisations) -----
+
+    @GET("opensource/orgs")
+    suspend fun gsocOrgs(@Query("q") query: String?): List<GsocOrgDto>
+
+    @POST("opensource/follow")
+    suspend fun follow(@Body body: FollowDto): FollowedOrgDto
+
+    @DELETE("opensource/follow/{slug}")
+    suspend fun unfollow(@Path("slug") slug: String)
+
+    @GET("opensource/feed")
+    suspend fun openSourceFeed(): FeedDto
+
+    /** Looks for new issues now; returns only the new ones (used for notifications). */
+    @POST("opensource/check")
+    suspend fun checkIssues(): CheckDto
+
+    @POST("opensource/seen")
+    suspend fun markIssuesSeen()
+
+    @POST("opensource/issues/{id}/brief")
+    suspend fun issueBrief(@Path("id") id: String): BriefDto
 }
+
+@Serializable
+data class QuestStepDto(val file: String, val what: String)
+
+@Serializable
+data class QuestDto(
+    val id: String,
+    val day: String,
+    val status: String,                 // generating | open | grading | done | failed
+    val error: String? = null,
+    val repo: String? = null,
+    @SerialName("repo_url") val repoUrl: String? = null,
+    val title: String? = null,
+    val task: String? = null,
+    val difficulty: String? = null,
+    @SerialName("start_hint") val startHint: String? = null,
+    val answer: String? = null,
+    val score: Int? = null,
+    val verdict: String? = null,
+    @SerialName("got_right") val gotRight: List<String> = emptyList(),
+    val missed: List<String> = emptyList(),
+    val feedback: String? = null,
+    val summary: String? = null,
+    val steps: List<QuestStepDto> = emptyList(),
+)
+
+@Serializable
+data class QuestTodayDto(
+    val quest: QuestDto? = null,
+    val streak: Int,
+    @SerialName("best_streak") val bestStreak: Int,
+    @SerialName("total_done") val totalDone: Int,
+    @SerialName("done_today") val doneToday: Boolean,
+    val week: List<Boolean> = emptyList(),     // last 7 days, oldest first
+)
+
+@Serializable
+data class QuestAnswerDto(val answer: String)
+
+@Serializable
+data class GsocOrgDto(
+    val slug: String,
+    val name: String,
+    val tagline: String,
+    @SerialName("logo_url") val logoUrl: String? = null,
+    @SerialName("tech_tags") val techTags: List<String> = emptyList(),
+    @SerialName("on_github") val onGithub: Boolean,
+    val followed: Boolean,
+    @SerialName("ideas_link") val ideasLink: String? = null,
+    val year: Int,
+)
+
+@Serializable
+data class FollowDto(val slug: String)
+
+@Serializable
+data class FollowedOrgDto(
+    val slug: String,
+    val name: String,
+    val owner: String,
+    @SerialName("logo_url") val logoUrl: String? = null,
+    val unseen: Int,
+)
+
+@Serializable
+data class OrgIssueDto(
+    val id: String,
+    val org: String,
+    @SerialName("org_logo") val orgLogo: String? = null,
+    val repo: String,
+    val number: Int,
+    val title: String,
+    val url: String,
+    val labels: List<String> = emptyList(),
+    val beginner: Boolean,
+    @SerialName("opened_at") val openedAt: String,
+    val seen: Boolean,
+)
+
+@Serializable
+data class FeedDto(val orgs: List<FollowedOrgDto>, val issues: List<OrgIssueDto>, val unseen: Int)
+
+@Serializable
+data class CheckDto(val new: List<OrgIssueDto>, val error: String? = null)
+
+@Serializable
+data class BriefDto(
+    val summary: String,
+    val difficulty: String,
+    val skills: List<String> = emptyList(),
+    @SerialName("where_to_look") val whereToLook: List<String> = emptyList(),
+    val steps: List<String> = emptyList(),
+    val comment: String,
+)
 
 @Serializable
 data class HintRequestDto(val partial: String = "")

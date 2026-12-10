@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -241,6 +243,7 @@ fun FlowTopBar(
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TrivioColors.Muted)
             }
         }
-        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { trailing() }
+        // At least as wide as the nav button (keeps the title centred), wider for chips like a streak.
+        Box(Modifier.widthIn(min = 44.dp).heightIn(min = 44.dp), contentAlignment = Alignment.Center) { trailing() }
     }
 }

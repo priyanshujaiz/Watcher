@@ -158,8 +158,11 @@ def analyse_github_job(user_id: str) -> dict:
     return {"repos": len(repos), "seconds": round(time.perf_counter() - start, 1)}
 
 
-def build_question_bank_job(user_id: str) -> dict:
-    """Generates every category in parallel; each category is saved as soon as it is ready."""
+def build_question_bank_job(user_id: str, only: list[str] | None = None) -> dict:
+    """
+    Generates every category (or just [only]) in parallel; each is saved as soon as it is ready.
+    Categories not being rebuilt keep their questions.
+    """
     import logging
     import uuid
     from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -188,7 +191,11 @@ def build_question_bank_job(user_id: str) -> dict:
             bank = QuestionBank(user_id=uid, categories={})
             db.add(bank)
         # Keep old questions visible while new ones generate.
-        bank.categories = {c: {**bank.categories.get(c, {"questions": []}), "status": "generating"} for c in CATEGORIES}
+        build = [c for c in (only or CATEGORIES) if c in CATEGORIES]
+        bank.categories = {
+            **(bank.categories or {}),
+            **{c: {**(bank.categories or {}).get(c, {"questions": []}), "status": "generating"} for c in build},
+        }
         bank.status, bank.error = BankStatus.GENERATING, None
         bank.updated_at = datetime.now(UTC)
         db.commit()
@@ -196,8 +203,8 @@ def build_question_bank_job(user_id: str) -> dict:
         context = candidate_context(resume, repos)
         start = time.perf_counter()
         done = failed = 0
-        with ThreadPoolExecutor(max_workers=len(CATEGORIES)) as pool:
-            futures = {pool.submit(generate_category, c, context): c for c in CATEGORIES}
+        with ThreadPoolExecutor(max_workers=len(build)) as pool:
+            futures = {pool.submit(generate_category, c, context): c for c in build}
             for f in as_completed(futures):
                 c = futures[f]
                 cats = dict(bank.categories)
@@ -248,6 +255,85 @@ def build_report_job(interview_id: str) -> dict:
         iv.report_status = "ready"
         db.commit()
         return {"score": iv.score, "seconds": round(time.perf_counter() - start, 1)}
+    finally:
+        db.close()
+
+
+def build_quest_job(quest_id: str) -> dict:
+    """Writes a daily quest from one of the user's repositories."""
+    import logging
+    import uuid
+
+    from sqlalchemy import select
+
+    from app.db import SessionLocal
+    from app.github import GitHubError, RepoProfile
+    from app.models import GitHubAccount, Quest, QuestStatus
+    from app.quests import make_quest, pick_repo
+
+    log = logging.getLogger("trivio.jobs")
+    db = SessionLocal()
+    try:
+        q = db.get(Quest, uuid.UUID(quest_id))
+        if q is None:
+            return {"error": "quest not found"}
+        account = db.scalar(select(GitHubAccount).where(GitHubAccount.user_id == q.user_id))
+        repos = [RepoProfile.model_validate(r) for r in (account.repos or [])] if account else []
+        if not repos:
+            q.status, q.error = QuestStatus.FAILED, "Connect GitHub in Profile to get code quests."
+            db.commit()
+            return {"error": "no repos"}
+        past = db.scalars(select(Quest).where(Quest.user_id == q.user_id, Quest.id != q.id,
+                                              Quest.quest.is_not(None))).all()
+        used: dict[str, int] = {}
+        for p in past:
+            used[p.repo] = used.get(p.repo, 0) + 1
+        start = time.perf_counter()
+        try:
+            full, spec, context = make_quest(pick_repo(repos, used), [p.quest["title"] for p in past])
+        except GitHubError as e:
+            q.status, q.error = QuestStatus.FAILED, str(e)
+            db.commit()
+            return {"error": str(e)}
+        except Exception:
+            log.exception("Quest generation failed for %s", quest_id)
+            q.status, q.error = QuestStatus.FAILED, "Couldn't prepare today's quest. Try again."
+            db.commit()
+            raise
+        q.repo, q.quest, q.context, q.status = full, spec.model_dump(), context, QuestStatus.OPEN
+        db.commit()
+        return {"repo": full, "seconds": round(time.perf_counter() - start, 1)}
+    finally:
+        db.close()
+
+
+def grade_quest_job(quest_id: str) -> dict:
+    """Grades the user's explanation for a quest."""
+    import logging
+    import uuid
+    from datetime import UTC, datetime
+
+    from app.db import SessionLocal
+    from app.models import Quest, QuestStatus
+    from app.quests import grade
+
+    log = logging.getLogger("trivio.jobs")
+    db = SessionLocal()
+    try:
+        q = db.get(Quest, uuid.UUID(quest_id))
+        if q is None or not q.answer:
+            return {"error": "nothing to grade"}
+        try:
+            g = grade(q.quest, q.context or "", q.answer)
+        except Exception:
+            log.exception("Grading failed for %s", quest_id)
+            q.status, q.error = QuestStatus.OPEN, "Couldn't grade that. Try submitting again."
+            db.commit()
+            raise
+        q.grade, q.score, q.status, q.error = g.model_dump(), g.score, QuestStatus.DONE, None
+        q.completed_at = datetime.now(UTC)
+        db.commit()
+        return {"score": g.score}
     finally:
         db.close()
 

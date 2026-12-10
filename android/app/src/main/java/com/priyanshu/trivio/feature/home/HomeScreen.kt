@@ -56,6 +56,18 @@ import com.priyanshu.trivio.data.repository.ProfileRepository
 import com.priyanshu.trivio.data.repository.SessionRepository
 import com.priyanshu.trivio.core.designsystem.components.Pill
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.ui.text.style.TextOverflow
+import com.priyanshu.trivio.core.designsystem.components.OrgLogo
+import com.priyanshu.trivio.core.network.FeedDto
+import com.priyanshu.trivio.core.network.QuestTodayDto
+import com.priyanshu.trivio.data.repository.OpenSourceRepository
+import com.priyanshu.trivio.data.repository.QuestRepository
+import com.priyanshu.trivio.feature.quest.WeekDots
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -63,7 +75,13 @@ import kotlinx.coroutines.launch
 class HomeViewModel @Inject constructor(
     private val profiles: ProfileRepository,
     private val sessions: SessionRepository,
+    private val quests: QuestRepository,
+    private val openSource: OpenSourceRepository,
 ) : ViewModel() {
+    val quest: StateFlow<QuestTodayDto?> = quests.today
+    val questError: StateFlow<String?> = quests.error
+    val feed: StateFlow<FeedDto?> = openSource.feed
+
     /** Greeting from the profile; stats and recent interviews from real interview history. */
     val state: StateFlow<HomeSummary?> =
         combine(profiles.profile, sessions.history, sessions.progress) { profile, history, progress ->
@@ -98,6 +116,18 @@ class HomeViewModel @Inject constructor(
 
     init {
         viewModelScope.launch { sessions.refreshHistory(); sessions.refreshProgress() }
+        // Asking for today's quest starts preparing it, so it's usually ready by the time it's tapped.
+        // While it's being prepared, check back every few seconds so the card shows the title.
+        viewModelScope.launch {
+            quests.refreshToday()
+            repeat(30) {
+                val q = quests.today.value?.quest ?: return@launch
+                if (q.status != "generating") return@launch
+                delay(3_000)
+                quests.quest(q.id)
+            }
+        }
+        viewModelScope.launch { openSource.refreshFeed() }
         viewModelScope.launch {
             profiles.refresh()
             profiles.awaitParsing()
@@ -108,6 +138,8 @@ class HomeViewModel @Inject constructor(
 @Composable
 fun HomeScreen(
     onStartInterview: () -> Unit,
+    onOpenQuest: () -> Unit,
+    onOpenSource: () -> Unit,
     onOpenReport: (String) -> Unit,
     onSeeAll: () -> Unit,
     onSeeProgress: () -> Unit,
@@ -115,6 +147,9 @@ fun HomeScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val statusLine by viewModel.statusLine.collectAsStateWithLifecycle()
+    val quest by viewModel.quest.collectAsStateWithLifecycle()
+    val questError by viewModel.questError.collectAsStateWithLifecycle()
+    val feed by viewModel.feed.collectAsStateWithLifecycle()
     val home = state ?: return
 
     LazyColumn(
@@ -144,6 +179,8 @@ fun HomeScreen(
                 modifier = Modifier.padding(vertical = 4.dp),
             )
         }
+        item { QuestCard(quest, questError, onOpenQuest) }
+        item { OpenSourceCard(feed, onOpenSource) }
         item {
             SectionHeader("Recent interviews", Modifier.padding(top = 12.dp), action = "View all", onAction = onSeeAll)
         }
@@ -249,4 +286,102 @@ private fun Stat(value: String, label: String, modifier: Modifier, valueColor: C
 @Composable
 private fun StatDivider() {
     Box(Modifier.width(1.dp).height(36.dp).background(TrivioColors.Line))
+}
+
+/** Today's codebase-exploration quest: streak, the last 7 days, and what today's task is. */
+@Composable
+private fun QuestCard(today: QuestTodayDto?, error: String?, onOpen: () -> Unit) {
+    val q = today?.quest
+    val streak = today?.streak ?: 0
+    SurfaceCard(padding = PaddingValues(18.dp), onClick = onOpen) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(
+                Icons.Rounded.LocalFireDepartment,
+                container = if (streak > 0) TrivioColors.FairTint else TrivioColors.VioletTint,
+                tint = if (streak > 0) TrivioColors.Fair else TrivioColors.Violet,
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Today's quest", style = MaterialTheme.typography.labelMedium, color = TrivioColors.Muted)
+                Text(
+                    when {
+                        today == null && error != null -> "Connect GitHub to unlock daily code quests"
+                        q == null || q.status == "generating" -> "Preparing a quest from your code…"
+                        q.status == "failed" -> "Tap to try again"
+                        q.status == "grading" -> "Checking your explanation…"
+                        q.status == "done" -> "${q.title} · ${q.score}/100"
+                        else -> q.title.orEmpty()
+                    },
+                    style = MaterialTheme.typography.titleMedium, color = TrivioColors.Ink, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("$streak", style = MaterialTheme.typography.headlineSmall,
+                    color = if (streak > 0) TrivioColors.Fair else TrivioColors.Faint)
+                Text("day streak", style = MaterialTheme.typography.labelSmall, color = TrivioColors.Muted)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            WeekDots(today?.week ?: List(7) { false })
+            Spacer(Modifier.width(10.dp))
+            Text(
+                when {
+                    today?.doneToday == true -> "Done for today. Next quest tomorrow."
+                    q?.repo != null -> q.repo.substringAfter('/')
+                    else -> "Explore your own repos, one quest a day"
+                },
+                style = MaterialTheme.typography.bodySmall, color = TrivioColors.Muted, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            if (today?.doneToday != true) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = TrivioColors.Violet, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+/** Followed GSoC organisations at a glance, with the number of new issues. */
+@Composable
+private fun OpenSourceCard(feed: FeedDto?, onOpen: () -> Unit) {
+    val orgs = feed?.orgs.orEmpty()
+    val unseen = feed?.unseen ?: 0
+    SurfaceCard(padding = PaddingValues(18.dp), onClick = onOpen) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (orgs.isEmpty()) {
+                IconBadge(Icons.Rounded.Code, container = TrivioColors.Ink, tint = Color.White)
+            } else {
+                Box(Modifier.width((40 + 22 * (minOf(orgs.size, 3) - 1)).dp)) {
+                    orgs.take(3).forEachIndexed { i, o ->
+                        OrgLogo(o.logoUrl, o.name, size = 40.dp, modifier = Modifier.padding(start = (22 * i).dp))
+                    }
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Open source · GSoC", style = MaterialTheme.typography.labelMedium, color = TrivioColors.Muted)
+                Text(
+                    when {
+                        orgs.isEmpty() -> "Follow organisations, get pinged on new issues"
+                        unseen > 0 -> "$unseen new issue${if (unseen == 1) "" else "s"} to look at"
+                        else -> "Following ${orgs.size} organisation${if (orgs.size == 1) "" else "s"}"
+                    },
+                    style = MaterialTheme.typography.titleMedium, color = TrivioColors.Ink, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (unseen > 0) {
+                Box(
+                    Modifier.size(28.dp).background(TrivioColors.Violet, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(if (unseen > 99) "99+" else "$unseen", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                }
+            } else {
+                Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = TrivioColors.Violet, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
 }

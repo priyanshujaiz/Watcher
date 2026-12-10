@@ -1,9 +1,9 @@
 """Database tables. New tables are added phase by phase, each with an Alembic migration."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -114,6 +114,71 @@ class Interview(Base):
     report_status: Mapped[str | None] = mapped_column(String(20))      # generating | ready | failed
     report: Mapped[dict | None] = mapped_column(JSONB)
     score: Mapped[int | None] = mapped_column(Integer)
+
+
+class QuestStatus:
+    GENERATING = "generating"
+    OPEN = "open"
+    GRADING = "grading"
+    DONE = "done"
+    FAILED = "failed"
+
+
+class Quest(Base):
+    """A daily codebase-exploration quest in one of the user's repositories, and how they did."""
+
+    __tablename__ = "quests"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    day: Mapped[date] = mapped_column(Date)                         # the user's local day
+    repo: Mapped[str | None] = mapped_column(String(200))           # owner/name
+    status: Mapped[str] = mapped_column(String(20), default=QuestStatus.GENERATING)
+    error: Mapped[str | None] = mapped_column(Text)
+    quest: Mapped[dict | None] = mapped_column(JSONB)               # QuestSpec (task + reference answer)
+    context: Mapped[str | None] = mapped_column(Text)               # code excerpts the quest is based on
+    answer: Mapped[str | None] = mapped_column(Text)
+    grade: Mapped[dict | None] = mapped_column(JSONB)               # QuestGrade
+    score: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class FollowedOrg(Base):
+    """A Google Summer of Code organisation the user follows for new issues."""
+
+    __tablename__ = "followed_orgs"
+    __table_args__ = (UniqueConstraint("user_id", "slug", name="uq_followed_orgs_user_slug"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    slug: Mapped[str] = mapped_column(String(100))                  # GSoC slug
+    name: Mapped[str] = mapped_column(String(200))
+    owner: Mapped[str] = mapped_column(String(100))                 # GitHub organisation / user
+    logo_url: Mapped[str | None] = mapped_column(String(500))
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class OrgIssue(Base):
+    """An open issue from a followed organisation's repositories."""
+
+    __tablename__ = "org_issues"
+    __table_args__ = (UniqueConstraint("user_id", "github_id", name="uq_org_issues_user_issue"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("followed_orgs.id", ondelete="CASCADE"))
+    github_id: Mapped[int] = mapped_column(BigInteger)
+    repo: Mapped[str] = mapped_column(String(200))                  # owner/name
+    number: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(Text)
+    url: Mapped[str] = mapped_column(String(500))
+    labels: Mapped[list] = mapped_column(JSONB, default=list)
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    seen: Mapped[bool] = mapped_column(Boolean, default=False)
+    brief: Mapped[dict | None] = mapped_column(JSONB)               # AI "how to start" brief, made on request
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class JobMatch(Base):

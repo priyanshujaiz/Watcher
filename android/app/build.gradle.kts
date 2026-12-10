@@ -90,6 +90,9 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
+    implementation(libs.androidx.work.runtime)
     implementation(libs.kotlinx.serialization.json)
 
     // Storage

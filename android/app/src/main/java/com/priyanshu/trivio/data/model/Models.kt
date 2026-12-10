@@ -6,7 +6,8 @@ enum class Category(val label: String, val blurb: String, val apiKey: String) {
     DSA("DSA", "Data structures, algorithms and problem solving, out loud", "dsa"),
     SYSTEM_DESIGN("System Design", "Design scalable systems, often your own projects at scale", "system_design"),
     ARCHITECTURE("Architecture", "Patterns, trade-offs and how your code is structured", "architecture"),
-    BEHAVIORAL("Behavioral", "Teamwork, ownership, conflict and your story", "behavioral");
+    BEHAVIORAL("Behavioral", "Teamwork, ownership, conflict and your story", "behavioral"),
+    WHAT_IF("What-If", "Live incident drills on your own projects: outages, traffic spikes, lost data", "what_if");
 
     companion object {
         fun fromApi(key: String): Category? = entries.firstOrNull { it.apiKey == key }

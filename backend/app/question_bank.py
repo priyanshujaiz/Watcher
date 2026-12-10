@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from app.github import RepoProfile
 from app.resume import ResumeProfile
 
-CATEGORIES = ("projects", "dsa", "system_design", "architecture", "behavioral")
+CATEGORIES = ("projects", "dsa", "system_design", "architecture", "behavioral", "what_if")
 QUESTIONS_PER_CATEGORY = 10
 
 
@@ -54,6 +54,16 @@ BRIEFS = {
     "behavioral": (
         "Behavioral / HR questions grounded in the candidate's real experience, roles and achievements: "
         "teamwork, ownership, conflict, failure, learning, motivation. Suitable for the STAR method."
+    ),
+    "what_if": (
+        "What-if incident scenarios on the candidate's OWN projects, like an on-call drill. Each question sets up "
+        "one concrete situation hitting a named project and a component it really uses (from its stack): the "
+        "database goes down, traffic jumps 100x, the cache loses all its data, a third-party API (e.g. an LLM "
+        "provider) times out, a queue backs up, a bad deploy ships, a disk fills, a dependency gets slow. "
+        "Ask ONE thing: what happens to users / what they would do first. Easy = one component fails in a simple "
+        "flow; medium = a failure under load or with data at risk; hard = cascading or combined failures with "
+        "trade-offs. expected_points cover impact (blast radius), detection (metrics, alerts, logs), immediate "
+        "mitigation, and prevention. follow_ups escalate the incident (e.g. 'Your fix worked, but now ...')."
     ),
 }
 

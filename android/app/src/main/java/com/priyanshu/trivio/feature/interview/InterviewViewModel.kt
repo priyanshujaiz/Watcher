@@ -364,6 +364,7 @@ class InterviewViewModel @Inject constructor(
             "hr" -> "HR Interviewer"
             "intern" -> "Internship Interviewer"
             "manager" -> "Hiring Manager"
+            "sre" -> "On-call Lead"
             else -> "Senior Engineer"
         }
     }

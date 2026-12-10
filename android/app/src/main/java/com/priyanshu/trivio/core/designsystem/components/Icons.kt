@@ -2,6 +2,7 @@ package com.priyanshu.trivio.core.designsystem.components
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DataObject
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Groups
@@ -17,4 +18,5 @@ val Category.icon: ImageVector
         Category.SYSTEM_DESIGN -> Icons.Rounded.Hub
         Category.ARCHITECTURE -> Icons.Rounded.AccountTree
         Category.BEHAVIORAL -> Icons.Rounded.Groups
+        Category.WHAT_IF -> Icons.Rounded.Bolt
     }

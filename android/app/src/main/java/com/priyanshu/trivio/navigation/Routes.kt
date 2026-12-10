@@ -31,6 +31,10 @@ import kotlinx.serialization.Serializable
 @Serializable data class InterviewRoute(val category: String, val personaId: String, val level: String = "medium")
 @Serializable data class ReportRoute(val id: String)
 @Serializable data class MatchDetailRoute(val id: String)
+@Serializable object QuestRoute
+@Serializable object OpenSourceRoute
+@Serializable object OrgPickerRoute
+@Serializable data class IssueRoute(val id: String)
 
 enum class Tab(
     val label: String,

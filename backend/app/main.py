@@ -13,6 +13,8 @@ from app import jobs
 from app.api_interview import progress_router
 from app.api_interview import router as interview_router
 from app.api_match import router as match_router
+from app.api_opensource import router as opensource_router
+from app.api_quests import router as quests_router
 from app.api_profile import router as profile_router
 from app.config import get_settings
 from app.db import ping_db
@@ -23,6 +25,8 @@ app.include_router(profile_router)
 app.include_router(interview_router)
 app.include_router(progress_router)
 app.include_router(match_router)
+app.include_router(quests_router)
+app.include_router(opensource_router)
 
 
 class HealthResponse(BaseModel):
