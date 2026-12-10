@@ -78,6 +78,9 @@ Check **Profile → Server**: it should say *Connected. AI ready (...)*.
 5. Plug the phone in with a data USB cable and tap **Allow** on the "Allow USB debugging?" prompt.
 6. Check it's visible: `adb devices` should list it as `device`.
 7. Run `scripts\dev-connect.ps1`, then press **Run** in Android Studio with the phone selected.
+8. When the first interview opens, tap **While using the app** on the microphone prompt. If you
+   denied it, tap **Speak** in the interview: Trivio asks again or opens its settings page
+   (Permissions → Microphone → Allow).
 
 **Wi-Fi instead of USB (optional):** add `trivio.baseUrl=http://<laptop-ip>:8000/` to
 `android/local.properties` (find the IP with `ipconfig`), rebuild, and allow Python through the

@@ -33,7 +33,9 @@ data class InterviewUiState(
     val totalQuestions: Int = 0,
     val answer: String = "",             // live transcript or typed text
     val typing: Boolean = false,
-    val voiceAvailable: Boolean = true,
+    val voiceAvailable: Boolean = true,  // the phone has a speech recogniser
+    val micOff: Boolean = false,         // microphone permission not granted (yet)
+    val hint: String? = null,            // gentle note under the answer, e.g. nothing heard yet
     val seconds: Int = 0,
     val error: String? = null,
     val finishedId: String? = null,      // set when the report should open
@@ -71,10 +73,12 @@ class InterviewViewModel @Inject constructor(
     init {
         viewModelScope.launch { while (isActive) { delay(1_000); _state.update { it.copy(seconds = it.seconds + 1) } } }
         viewModelScope.launch {
-            listener.text.collect { heard -> if (!_state.value.typing) _state.update { it.copy(answer = heard) } }
+            listener.text.collect { heard ->
+                if (!_state.value.typing) _state.update { it.copy(answer = heard, hint = if (heard.isNotBlank()) null else it.hint) }
+            }
         }
         viewModelScope.launch {
-            listener.error.collect { msg -> if (msg != null) _state.update { it.copy(typing = true, voiceAvailable = false) } }
+            listener.error.collect { msg -> if (msg != null) _state.update { it.copy(typing = true, voiceAvailable = false, hint = msg) } }
         }
     }
 
@@ -82,9 +86,17 @@ class InterviewViewModel @Inject constructor(
     fun onMicPermission(granted: Boolean) {
         if (micGranted != null) return
         micGranted = granted
-        val voice = granted && listener.isAvailable
-        _state.update { it.copy(voiceAvailable = voice, typing = !voice) }
+        val available = listener.isAvailable
+        _state.update { it.copy(voiceAvailable = available, micOff = !granted, typing = !(granted && available)) }
         start()
+    }
+
+    /** The microphone was allowed mid-interview (from the Speak button or Settings): switch to voice. */
+    fun onMicAllowed() {
+        if (!_state.value.micOff) return
+        micGranted = true
+        _state.update { it.copy(micOff = false, hint = null) }
+        if (_state.value.typing && _state.value.voiceAvailable) toggleTyping()
     }
 
     private fun start() {
@@ -102,7 +114,7 @@ class InterviewViewModel @Inject constructor(
             it.copy(
                 phase = Phase.SPEAKING, caption = turn.text, isFollowUp = turn.isFollowUp,
                 questionNumber = turn.questionNumber, totalQuestions = turn.totalQuestions,
-                answer = "", error = null,
+                answer = "", error = null, hint = null,
             )
         }
         simulateSpeakingLevel()
@@ -139,7 +151,7 @@ class InterviewViewModel @Inject constructor(
         }
     }
 
-    fun onTyped(text: String) = _state.update { it.copy(answer = text) }
+    fun onTyped(text: String) = _state.update { it.copy(answer = text, hint = null) }
 
     fun toggleTyping() {
         val typing = !_state.value.typing
@@ -158,11 +170,18 @@ class InterviewViewModel @Inject constructor(
         val text = if (_state.value.typing) _state.value.answer.trim() else listener.stop().ifBlank { _state.value.answer.trim() }
         levelJob?.cancel(); _level.value = 0f
         if (text.isBlank()) {
-            _state.update { it.copy(error = null) }
-            if (!_state.value.typing) listen()
+            val typing = _state.value.typing
+            _state.update {
+                it.copy(
+                    error = null,
+                    hint = if (typing) "Type your answer first, then tap Done."
+                    else "I didn't catch anything yet. Speak a little louder, or tap Type to write it.",
+                )
+            }
+            if (!typing) listen()
             return
         }
-        _state.update { it.copy(phase = Phase.THINKING, answer = text) }
+        _state.update { it.copy(phase = Phase.THINKING, answer = text, hint = null) }
         viewModelScope.launch {
             sessions.answer(turn.interviewId, text)
                 .onSuccess { speak(it) }

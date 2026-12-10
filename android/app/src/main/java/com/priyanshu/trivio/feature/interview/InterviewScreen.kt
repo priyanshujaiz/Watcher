@@ -1,7 +1,11 @@
 package com.priyanshu.trivio.feature.interview
 
 import android.Manifest
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -33,6 +37,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,8 +62,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.priyanshu.trivio.core.designsystem.components.FlowTopBar
 import com.priyanshu.trivio.core.designsystem.components.PagePadding
@@ -78,14 +86,35 @@ fun InterviewScreen(
     val level by viewModel.level.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    // Microphone permission: ask once; without it the interview continues by typing.
+    // Microphone permission: asked when the interview opens; without it the interview continues by
+    // typing, and "Speak" asks again (or opens Settings if Android won't show the prompt any more).
+    fun micGranted() = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+        PackageManager.PERMISSION_GRANTED
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         viewModel.onMicPermission(granted)
     }
+    val askMicAgain = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            viewModel.onMicAllowed()
+        } else {
+            val activity = context as? Activity
+            val blocked = activity == null ||
+                !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.RECORD_AUDIO)
+            if (blocked) {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
+    }
     LaunchedEffect(Unit) {
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        if (granted) viewModel.onMicPermission(true) else askMic.launch(Manifest.permission.RECORD_AUDIO)
+        if (micGranted()) viewModel.onMicPermission(true) else askMic.launch(Manifest.permission.RECORD_AUDIO)
+    }
+    // Back from Settings with the microphone allowed: switch to voice.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (s.micOff && micGranted()) viewModel.onMicAllowed() }
+    val onToggleTyping = {
+        if (s.typing && s.micOff) askMicAgain.launch(Manifest.permission.RECORD_AUDIO) else viewModel.toggleTyping()
     }
     LaunchedEffect(s.finishedId) { s.finishedId?.let(onFinished) }
     LaunchedEffect(s.closed) { if (s.closed) onClose() }
@@ -139,7 +168,7 @@ fun InterviewScreen(
                 s,
                 onEnd = viewModel::endInterview,
                 onMain = viewModel::onMainButton,
-                onToggleTyping = viewModel::toggleTyping,
+                onToggleTyping = onToggleTyping,
             )
         }
     }
@@ -222,6 +251,16 @@ private fun Captions(s: InterviewUiState, onTyped: (String) -> Unit) {
                         color = if (s.answer.isBlank()) TrivioColors.Muted else TrivioColors.Ink,
                         modifier = Modifier.heightIn(max = 110.dp).verticalScroll(rememberScrollState()),
                     )
+                }
+            }
+            val note = s.hint ?: if (s.typing && s.micOff && s.voiceAvailable) {
+                "Microphone is off, so you're typing. Tap Speak to answer out loud."
+            } else null
+            if (note != null && s.phase == Phase.LISTENING) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.MicOff, null, tint = TrivioColors.Fair, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(note, style = MaterialTheme.typography.bodySmall, color = TrivioColors.Muted)
                 }
             }
         }
