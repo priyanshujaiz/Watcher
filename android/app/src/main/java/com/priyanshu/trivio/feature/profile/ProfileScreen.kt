@@ -24,15 +24,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.WorkOutline
 import androidx.compose.material3.AlertDialog
@@ -218,18 +215,8 @@ fun ProfileScreen(viewModel: ProfileViewModel = hiltViewModel()) {
             item { EmptyResume(onPick = pickPdf) }
         }
 
-        item { SectionHeader("Settings", Modifier.padding(top = 8.dp)) }
-        item { ListRow("Notifications", "Reminders and new job alerts", leading = { IconBadge(Icons.Rounded.Notifications) }) }
-        item { ListRow("Privacy and data", "Download or delete your data", leading = { IconBadge(Icons.Rounded.Shield) }) }
+        item { SectionHeader("App", Modifier.padding(top = 8.dp)) }
         item { ServerRow(server, onRetry = viewModel::checkServer) }
-        item {
-            ListRow(
-                "Sign out",
-                subtitle = null,
-                leading = { IconBadge(Icons.AutoMirrored.Rounded.Logout, container = TrivioColors.WeakTint, tint = TrivioColors.Weak) },
-                trailing = null,
-            )
-        }
     }
 }
 

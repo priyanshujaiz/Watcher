@@ -55,7 +55,10 @@ import com.priyanshu.trivio.core.designsystem.theme.TrivioColors
 import com.priyanshu.trivio.data.model.Category
 import com.priyanshu.trivio.data.model.Difficulty
 import com.priyanshu.trivio.data.model.Persona
+import androidx.lifecycle.SavedStateHandle
+import androidx.navigation.toRoute
 import com.priyanshu.trivio.data.model.BankInfo
+import com.priyanshu.trivio.navigation.SetupRoute
 import com.priyanshu.trivio.data.repository.InterviewRepository
 import com.priyanshu.trivio.data.repository.ProfileRepository
 import kotlinx.coroutines.flow.map
@@ -67,9 +70,14 @@ import javax.inject.Inject
 
 @HiltViewModel
 class SetupViewModel @Inject constructor(
+    savedState: SavedStateHandle,
     repo: InterviewRepository,
     profiles: ProfileRepository,
 ) : ViewModel() {
+    /** Preselected category (e.g. from Progress → practise weak topics). */
+    val initialCategory: Category =
+        savedState.toRoute<SetupRoute>().category?.let { runCatching { Category.valueOf(it) }.getOrNull() } ?: Category.PROJECTS
+
     val personas: StateFlow<List<Persona>> =
         repo.personas().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -86,7 +94,7 @@ fun SetupScreen(
 ) {
     val personas by viewModel.personas.collectAsStateWithLifecycle()
     val bank by viewModel.bank.collectAsStateWithLifecycle()
-    var category by remember { mutableStateOf(Category.PROJECTS) }
+    var category by remember { mutableStateOf(viewModel.initialCategory) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         FlowTopBar(

@@ -9,6 +9,10 @@ import com.priyanshu.trivio.core.network.StartInterviewDto
 import com.priyanshu.trivio.core.network.TrivioApi
 import com.priyanshu.trivio.core.network.TurnDto
 import com.priyanshu.trivio.data.model.Category
+import com.priyanshu.trivio.data.model.CategoryProgress
+import com.priyanshu.trivio.data.model.Progress
+import com.priyanshu.trivio.data.model.TopicProgress
+import com.priyanshu.trivio.data.model.Trend
 import com.priyanshu.trivio.data.model.Improvement
 import com.priyanshu.trivio.data.model.InterviewSummary
 import com.priyanshu.trivio.data.model.InterviewerTurn
@@ -55,6 +59,28 @@ class SessionRepository @Inject constructor(
         call { api.endInterview(interviewId).reportStatus != null }
 
     suspend fun refreshHistory(): Result<Unit> = call { _history.value = api.interviews().map { it.toModel() } }
+
+    private val _progress = MutableStateFlow<Progress?>(null)
+    /** Weakness tracker built from every report. null until first loaded. */
+    val progress: StateFlow<Progress?> = _progress.asStateFlow()
+
+    suspend fun refreshProgress(): Result<Unit> = call {
+        val p = api.progress()
+        _progress.value = Progress(
+            topics = p.topics.map {
+                TopicProgress(
+                    topic = it.topic,
+                    category = Category.fromApi(it.category) ?: Category.PROJECTS,
+                    score = it.score,
+                    trend = when (it.trend) { "up" -> Trend.UP; "down" -> Trend.DOWN; "flat" -> Trend.FLAT; else -> Trend.NEW },
+                    sessions = it.sessions,
+                )
+            },
+            categories = p.categories.mapNotNull { c ->
+                Category.fromApi(c.category)?.let { CategoryProgress(it, c.average, c.latest, c.interviews) }
+            },
+        )
+    }
 
     suspend fun report(interviewId: String): ReportState =
         call { api.interview(interviewId) }.fold(

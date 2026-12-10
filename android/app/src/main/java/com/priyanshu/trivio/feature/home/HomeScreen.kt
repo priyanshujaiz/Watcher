@@ -18,9 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,7 +45,6 @@ import com.priyanshu.trivio.core.designsystem.components.TrivioOrb
 import com.priyanshu.trivio.core.designsystem.components.icon
 import com.priyanshu.trivio.core.designsystem.theme.TrivioColors
 import com.priyanshu.trivio.data.model.HomeSummary
-import com.priyanshu.trivio.data.repository.InterviewRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -64,13 +61,12 @@ import kotlinx.coroutines.launch
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
-    repo: InterviewRepository,
     private val profiles: ProfileRepository,
     private val sessions: SessionRepository,
 ) : ViewModel() {
     /** Greeting from the profile; stats and recent interviews from real interview history. */
     val state: StateFlow<HomeSummary?> =
-        combine(profiles.profile, sessions.history, repo.topics()) { profile, history, topics ->
+        combine(profiles.profile, sessions.history, sessions.progress) { profile, history, progress ->
             val scored = history.orEmpty().mapNotNull { it.score }   // newest first
             HomeSummary(
                 firstName = profile?.firstName ?: "there",
@@ -78,7 +74,7 @@ class HomeViewModel @Inject constructor(
                 weeklyChange = if (scored.size >= 2) scored[0] - scored[1] else 0,
                 interviewsDone = history.orEmpty().size,
                 averageScore = if (scored.isEmpty()) 0 else scored.average().toInt(),
-                weakTopics = topics.count { it.score < 60 },
+                weakTopics = progress?.weak?.size ?: 0,
                 questionBankReady = profile?.bank?.total?.let { it > 0 } == true,
                 recent = history.orEmpty().take(3),
             )
@@ -101,7 +97,7 @@ class HomeViewModel @Inject constructor(
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
     init {
-        viewModelScope.launch { sessions.refreshHistory() }
+        viewModelScope.launch { sessions.refreshHistory(); sessions.refreshProgress() }
         viewModelScope.launch {
             profiles.refresh()
             profiles.awaitParsing()
@@ -151,6 +147,16 @@ fun HomeScreen(
         item {
             SectionHeader("Recent interviews", Modifier.padding(top = 12.dp), action = "View all", onAction = onSeeAll)
         }
+        if (home.recent.isEmpty()) {
+            item {
+                Text(
+                    "Your interviews and their scores will show up here.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TrivioColors.Muted,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
+        }
         items(home.recent, key = { it.id }) { interview ->
             ListRow(
                 title = interview.title,
@@ -172,9 +178,6 @@ private fun BrandBar() {
         TrivioOrb(size = 40.dp, animated = false)
         Spacer(Modifier.width(6.dp))
         Text("Trivio", style = MaterialTheme.typography.titleLarge, color = TrivioColors.Ink, modifier = Modifier.weight(1f))
-        IconButton(onClick = { /* Notifications: later phase */ }) {
-            Icon(Icons.Outlined.NotificationsNone, contentDescription = "Notifications", tint = TrivioColors.Ink)
-        }
     }
 }
 

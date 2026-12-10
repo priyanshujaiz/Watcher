@@ -82,3 +82,20 @@ Check **Profile → Server**: it should say *Connected. AI ready (...)*.
 **Wi-Fi instead of USB (optional):** add `trivio.baseUrl=http://<laptop-ip>:8000/` to
 `android/local.properties` (find the IP with `ipconfig`), rebuild, and allow Python through the
 Windows firewall on private networks. Phone and laptop must be on the same Wi-Fi.
+
+---
+
+## Demo walkthrough (about 5 minutes)
+
+1. Start the backend (`scripts\dev-start.ps1`), connect the phone (`scripts\dev-connect.ps1`), open Trivio.
+2. **Get started** → **Profile** → **Upload resume (PDF)**: about 15s later your skills, projects,
+   experience and achievements appear.
+3. **GitHub → Connect** → your username: about 15s to analyse your repos, then the question bank fills
+   in over about 40s (Home shows "Preparing your questions… x of 5").
+4. **Home → Start mock interview** → pick a topic and an interviewer → the orb speaks the first question.
+   Answer out loud (or tap **Type**), tap **Done**. The interviewer follows up or moves on, at most 10 questions.
+5. Tap **End** any time, or finish all questions → the **report** is written in about 30s: score, areas,
+   strengths, what to improve, and each question with what you missed and a stronger answer.
+6. **Progress** tracks every topic across interviews; **Practise** jumps to your weakest area.
+
+Costs per full run with OpenAI (resume + GitHub + bank + one interview + report): roughly $0.10–0.30.

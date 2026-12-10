@@ -84,9 +84,27 @@ data class InterviewerTurn(
     val done: Boolean,
 )
 
-enum class Trend { UP, FLAT, DOWN }
+enum class Trend { UP, FLAT, DOWN, NEW }
 
-data class TopicProgress(val topic: String, val score: Int, val trend: Trend, val sessions: Int)
+data class TopicProgress(
+    val topic: String,
+    val category: Category,
+    val score: Int,
+    val trend: Trend,
+    val sessions: Int,
+)
+
+data class CategoryProgress(val category: Category, val average: Int, val latest: Int, val interviews: Int)
+
+/** Weakness tracker: every topic you've been asked about, weakest first. */
+data class Progress(val topics: List<TopicProgress>, val categories: List<CategoryProgress>) {
+    val weak: List<TopicProgress> get() = topics.filter { it.score < WEAK_BELOW }
+    val strong: List<TopicProgress> get() = topics.filter { it.score >= WEAK_BELOW }.sortedByDescending { it.score }
+
+    companion object {
+        const val WEAK_BELOW = 60
+    }
+}
 
 data class HomeSummary(
     val firstName: String,

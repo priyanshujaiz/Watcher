@@ -232,3 +232,74 @@ def get_interview(interview_id: uuid.UUID, db: Session = Depends(get_db),
     iv = _get(db, user, interview_id)
     report = InterviewReport.model_validate(iv.report) if iv.report else None
     return InterviewDetailOut(**_summary(iv), report=report)
+
+
+# ------------------------------------------------------------------ progress (weakness tracker)
+
+progress_router = APIRouter(tags=["progress"])
+
+
+class TopicOut(BaseModel):
+    topic: str
+    category: str
+    score: int                 # latest score
+    previous: int | None       # score the time before, if any
+    trend: str                 # up | flat | down | new
+    sessions: int
+
+
+class CategoryOut(BaseModel):
+    category: str
+    average: int
+    latest: int
+    interviews: int
+
+
+class ProgressOut(BaseModel):
+    topics: list[TopicOut]          # weakest first
+    categories: list[CategoryOut]
+
+
+TREND_POINTS = 5
+
+
+@progress_router.get("/progress", response_model=ProgressOut)
+def progress(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> ProgressOut:
+    """Weakness tracker: every topic's latest score and trend, aggregated from all reports."""
+    rows = db.scalars(
+        select(Interview).where(Interview.user_id == user.id, Interview.report_status == "ready")
+        .order_by(Interview.started_at.asc())
+    ).all()
+    topics: dict[str, dict] = {}
+    cats: dict[str, list[int]] = {}
+    for iv in rows:
+        if iv.score is not None:
+            cats.setdefault(iv.category, []).append(iv.score)
+        for t in (iv.report or {}).get("topics", []):
+            name = (t.get("topic") or "").strip()
+            if not name:
+                continue
+            entry = topics.setdefault(name.lower(), {"topic": name, "category": iv.category, "scores": []})
+            entry["scores"].append(max(0, min(100, int(t.get("score", 0)))))
+            entry["category"] = iv.category
+
+    out = []
+    for e in topics.values():
+        sc = e["scores"]
+        prev = sc[-2] if len(sc) > 1 else None
+        if prev is None:
+            trend = "new"
+        elif sc[-1] - prev >= TREND_POINTS:
+            trend = "up"
+        elif prev - sc[-1] >= TREND_POINTS:
+            trend = "down"
+        else:
+            trend = "flat"
+        out.append(TopicOut(topic=e["topic"], category=e["category"], score=sc[-1], previous=prev,
+                            trend=trend, sessions=len(sc)))
+    out.sort(key=lambda t: t.score)
+    return ProgressOut(
+        topics=out,
+        categories=[CategoryOut(category=c, average=round(sum(v) / len(v)), latest=v[-1], interviews=len(v))
+                    for c, v in cats.items()],
+    )

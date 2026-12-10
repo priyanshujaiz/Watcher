@@ -23,7 +23,8 @@ import kotlinx.serialization.Serializable
 @Serializable object ProfileRoute
 
 // Full-screen flow
-@Serializable object SetupRoute
+/** [category] = Category.name to preselect (e.g. from "Practise weak topics"). */
+@Serializable data class SetupRoute(val category: String? = null)
 @Serializable data class InterviewRoute(val category: String, val personaId: String)
 @Serializable data class ReportRoute(val id: String)
 

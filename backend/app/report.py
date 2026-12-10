@@ -40,7 +40,10 @@ class InterviewReport(BaseModel):
     strengths: list[str] = Field(description="2-3 specific strengths, citing what they said")
     improvements: list[Improvement] = Field(description="2-3 most important things to improve")
     questions: list[QuestionReview]
-    topics: list[WeakTopic] = Field(description="Every topic covered, with a score; used to track weak areas")
+    topics: list[WeakTopic] = Field(
+        description="One entry per question answered, using that question's Topic tag exactly as given; "
+                    "used to track weak areas across interviews"
+    )
 
 
 SYSTEM_PROMPT = f"""You are an experienced interviewer writing a candid evaluation of a mock interview.
@@ -58,7 +61,8 @@ def build_report(category: str, persona_id: str, plan: list[dict], turns: list[d
         qt = [t for t in turns if t.get("q") == i]
         if not qt:
             continue
-        lines.append(f"\n### Question {i + 1}: {q['question']}\nExpected points: {'; '.join(q['expected_points'])}")
+        lines.append(f"\n### Question {i + 1} (Topic: {q['topic']}): {q['question']}\n"
+                     f"Expected points: {'; '.join(q['expected_points'])}")
         for t in qt:
             who = "Interviewer" if t["role"] == "interviewer" else "Candidate"
             lines.append(f"{who}: {t['text']}")

@@ -57,7 +57,7 @@ fun TrivioNavHost(navController: NavHostController = rememberNavController()) {
                 }
                 composable<HomeRoute> {
                     HomeScreen(
-                        onStartInterview = { navController.navigate(SetupRoute) },
+                        onStartInterview = { navController.navigate(SetupRoute()) },
                         onOpenReport = { navController.navigate(ReportRoute(it)) },
                         onSeeAll = { navController.switchTab(Tab.INTERVIEWS) },
                         onSeeProgress = { navController.switchTab(Tab.PROGRESS) },
@@ -65,12 +65,12 @@ fun TrivioNavHost(navController: NavHostController = rememberNavController()) {
                 }
                 composable<InterviewsRoute> {
                     InterviewsScreen(
-                        onStartInterview = { navController.navigate(SetupRoute) },
+                        onStartInterview = { navController.navigate(SetupRoute()) },
                         onOpenReport = { navController.navigate(ReportRoute(it)) },
                     )
                 }
                 composable<ProgressRoute> {
-                    ProgressScreen(onPractice = { navController.navigate(SetupRoute) })
+                    ProgressScreen(onPractice = { navController.navigate(SetupRoute(it?.name)) })
                 }
                 composable<ProfileRoute> { ProfileScreen() }
                 composable<SetupRoute> {
@@ -78,7 +78,7 @@ fun TrivioNavHost(navController: NavHostController = rememberNavController()) {
                         onClose = { navController.popBackStack() },
                         onStart = { category, personaId ->
                             navController.navigate(InterviewRoute(category.name, personaId)) {
-                                popUpTo(SetupRoute) { inclusive = true }
+                                popUpTo(SetupRoute::class) { inclusive = true }
                             }
                         },
                     )
@@ -98,7 +98,7 @@ fun TrivioNavHost(navController: NavHostController = rememberNavController()) {
                     // ReportViewModel reads the id from the route itself.
                     ReportScreen(
                         onBack = { navController.popBackStack() },
-                        onPractice = { navController.navigate(SetupRoute) },
+                        onPractice = { navController.navigate(SetupRoute()) },
                     )
                 }
             }

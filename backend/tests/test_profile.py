@@ -44,3 +44,10 @@ def test_interview_rejects_unknown_category():
 def test_interview_404_for_unknown_id():
     r = client.get("/interviews/00000000-0000-0000-0000-000000000000")
     assert r.status_code == 404
+
+
+def test_progress_shape():
+    body = client.get("/progress").json()
+    assert "topics" in body and "categories" in body
+    scores = [t["score"] for t in body["topics"]]
+    assert scores == sorted(scores)  # weakest first

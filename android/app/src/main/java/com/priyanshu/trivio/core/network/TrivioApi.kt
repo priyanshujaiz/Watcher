@@ -47,7 +47,29 @@ interface TrivioApi {
 
     @GET("interviews/{id}")
     suspend fun interview(@Path("id") id: String): InterviewDetailDto
+
+    @GET("progress")
+    suspend fun progress(): ProgressDto
 }
+
+@Serializable
+data class ProgressDto(
+    val topics: List<TopicProgressDto> = emptyList(),
+    val categories: List<CategoryProgressDto> = emptyList(),
+)
+
+@Serializable
+data class TopicProgressDto(
+    val topic: String,
+    val category: String,
+    val score: Int,
+    val previous: Int? = null,
+    val trend: String,
+    val sessions: Int,
+)
+
+@Serializable
+data class CategoryProgressDto(val category: String, val average: Int, val latest: Int, val interviews: Int)
 
 @Serializable
 data class StartInterviewDto(val category: String, val persona: String)
