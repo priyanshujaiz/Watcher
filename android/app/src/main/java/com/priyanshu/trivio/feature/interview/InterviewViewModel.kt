@@ -41,7 +41,7 @@ data class InterviewUiState(
     val hint: String? = null,            // gentle note under the answer, e.g. nothing heard yet
     val nudge: String? = null,           // the hint the candidate asked for on this question
     val nudgeLoading: Boolean = false,
-    val nudgesLeft: Int = 5,             // one per main question
+    val nudgesLeft: Int = 10,            // one per question asked
     val seconds: Int = 0,
     val error: String? = null,
     val finishedId: String? = null,      // set when the report should open
@@ -143,15 +143,13 @@ class InterviewViewModel @Inject constructor(
     private fun textKnown() = current?.turn == voiceTurn
 
     private fun onTurnText(turn: InterviewerTurn) {
-        val newQuestion = turn.questionNumber != _state.value.questionNumber
         current = turn
         val sameTurn = turn.turn == voiceTurn
         _state.update {
             it.copy(
                 caption = turn.text, captionShown = 0, isFollowUp = turn.isFollowUp,
                 questionNumber = turn.questionNumber, totalQuestions = turn.totalQuestions,
-                // A hint belongs to one main question; follow-ups on it keep showing it.
-                nudge = if (newQuestion) null else it.nudge,
+                nudge = null, nudgeLoading = false,  // every new question (follow-ups too) can have its own hint
             )
         }
         if (!sameTurn) {
@@ -290,7 +288,8 @@ class InterviewViewModel @Inject constructor(
             if (!typing) listen()
             return
         }
-        _state.update { it.copy(phase = Phase.THINKING, answer = text, hint = null) }
+        // The hint belonged to the question just answered: clear it so the next one starts fresh.
+        _state.update { it.copy(phase = Phase.THINKING, answer = text, hint = null, nudge = null, nudgeLoading = false) }
         mark = SystemClock.elapsedRealtime()
         // The reply is the turn after this answer. Ask for its voice now: the server starts speaking
         // the reaction while it is still deciding the next question.

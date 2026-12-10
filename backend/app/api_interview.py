@@ -271,24 +271,27 @@ def answer(interview_id: uuid.UUID, body: AnswerIn, db: Session = Depends(get_db
 @router.post("/{interview_id}/hint", response_model=HintOut)
 def hint(interview_id: uuid.UUID, body: HintIn, db: Session = Depends(get_db),
          user: User = Depends(get_current_user)) -> HintOut:
-    """One nudge per main question (asking again returns the same one). The report notes hints used."""
+    """
+    One nudge per interviewer question, follow-ups included (asking again on the same question
+    returns the same one). The report notes where hints were used.
+    """
     iv = _get(db, user, interview_id)
     if iv.status != InterviewStatus.ACTIVE:
         raise HTTPException(status_code=409, detail="This interview has already ended.")
+    turn = max((i for i, t in enumerate(iv.turns) if t["role"] == "interviewer"), default=0)
     hints = list(iv.hints or [])
-    existing = next((h for h in hints if h["q"] == iv.current), None)
+    existing = next((h for h in hints if h.get("turn") == turn), None)
     if existing is None:
-        asked = [t["text"] for t in iv.turns if t["q"] == iv.current and t["role"] == "interviewer"]
         try:
-            text = make_hint(asked[-1] if asked else iv.plan[iv.current]["question"], iv.plan[iv.current],
-                             body.partial)
+            text = make_hint(iv.turns[turn]["text"] if iv.turns else iv.plan[iv.current]["question"],
+                             iv.plan[iv.current], body.partial)
         except Exception:
             raise HTTPException(status_code=503, detail="Couldn't get a hint right now. Try again in a moment.")
-        existing = {"q": iv.current, "text": text, "at": _now().isoformat()}
+        existing = {"q": iv.current, "turn": turn, "text": text, "at": _now().isoformat()}
         iv.hints = [*hints, existing]
         db.commit()
     used = len(iv.hints)
-    return HintOut(text=existing["text"], used=used, left=max(0, len(iv.plan) - used))
+    return HintOut(text=existing["text"], used=used, left=max(0, MAX_QUESTIONS - used))
 
 
 @router.post("/{interview_id}/end", response_model=InterviewSummaryOut)

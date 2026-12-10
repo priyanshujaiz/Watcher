@@ -57,7 +57,9 @@ def build_report(category: str, persona_id: str, plan: list[dict], turns: list[d
                  hints: list[dict] | None = None) -> InterviewReport:
     from app.llm import get_llm
 
-    hinted = {h["q"]: h["text"] for h in hints or []}
+    hinted: dict[int, str] = {}
+    for h in hints or []:  # a question and its follow-up may each have had a hint
+        hinted[h["q"]] = f"{hinted[h['q']]}\" and \"{h['text']}" if h["q"] in hinted else h["text"]
     lines = []
     for i, q in enumerate(plan):
         qt = [t for t in turns if t.get("q") == i]
