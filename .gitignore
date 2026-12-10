@@ -70,6 +70,8 @@ __pycache__/
 # ===== Uploaded files / local data =====
 uploads/
 backend/cache/
+# Personal demo notes (answers tied to the owner's resume)
+DEMO_GUIDE.md
 media/
 
 # ===== OS / editor =====
