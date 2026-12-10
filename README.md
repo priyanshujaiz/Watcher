@@ -172,16 +172,25 @@ anything it asks for.
 
 ## Starting Trivio (every time)
 
-1. **Start Docker Desktop** and wait for *Engine running*.
-2. **Start the backend:**
+1. **Plug in your phone** (or start the emulator).
+2. **Run one command:**
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts\dev-start.ps1
    ```
-   This starts PostgreSQL and Redis, applies database migrations, and opens two windows: the **API**
-   (http://localhost:8000/docs) and the **worker**. Keep both open while you use the app.
-3. **Connect your device** and open the app (see below).
+   It starts Docker Desktop if needed (waiting for it), starts PostgreSQL and Redis, applies migrations,
+   and opens two windows: the **API** (http://localhost:8000/docs) and the **worker**. Keep both open.
+   It also connects a plugged-in phone or emulator.
+3. **Open Trivio** on the phone. **Profile → Server** should say *Connected. AI ready (openai, …)*.
 
-> **Quick check:** in the app, **Profile → Server** should say *Connected. AI ready (openai, …)*.
+## Stopping Trivio (frees all memory)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\dev-stop.ps1
+```
+This stops the API and worker, the containers (your data is kept), the Gradle and Kotlin build daemons
+(they hold several GB of RAM after an Android build), adb, Docker Desktop and its WSL virtual machine.
+- Add `-KeepDocker` to leave Docker Desktop running.
+- Add `-ShutdownWsl` to also stop your other WSL distros.
 
 ---
 
