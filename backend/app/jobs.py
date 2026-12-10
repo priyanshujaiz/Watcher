@@ -222,6 +222,15 @@ def build_question_bank_job(user_id: str, only: list[str] | None = None) -> dict
         bank.status = BankStatus.READY if done else BankStatus.FAILED
         bank.error = None if not failed else f"{failed} categor{'y' if failed == 1 else 'ies'} failed"
         db.commit()
+        # Record greetings etc. ahead of time (cached on disk; already-recorded ones are skipped).
+        try:
+            from app.interview import warm_voices
+            from app.models import User
+
+            user = db.get(User, uid)   # same name source as the live greeting, so the cache matches
+            warm_voices(user.name.split()[0] if user and user.name else None)
+        except Exception:
+            log.warning("Warming interviewer voices failed", exc_info=True)
         return {"ready": done, "failed": failed, "seconds": round(time.perf_counter() - start, 1)}
     finally:
         db.close()

@@ -3,8 +3,8 @@ package com.priyanshu.trivio.data.repository
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import com.priyanshu.trivio.core.network.ErrorBody
 import com.priyanshu.trivio.core.network.GitHubConnectDto
+import com.priyanshu.trivio.core.network.apiCall
 import com.priyanshu.trivio.core.network.ProfileDto
 import com.priyanshu.trivio.core.network.TrivioApi
 import com.priyanshu.trivio.data.model.BankInfo
@@ -19,7 +19,6 @@ import com.priyanshu.trivio.data.model.ResumeInfo
 import com.priyanshu.trivio.data.model.ResumeStatus
 import com.priyanshu.trivio.data.model.SkillItem
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,8 +29,6 @@ import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
-import retrofit2.HttpException
-import java.io.IOException
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -80,19 +77,8 @@ class ProfileRepository @Inject constructor(
         }
     }
 
-    private suspend fun call(block: suspend () -> Unit): String? = try {
-        block()
-        null
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: HttpException) {
-        val detail = e.response()?.errorBody()?.string()?.let {
-            runCatching { json.decodeFromString<ErrorBody>(it).detail }.getOrNull()
-        }
-        detail ?: "Something went wrong on the server (${e.code()}). Try again."
-    } catch (_: IOException) {
-        "Can't reach the server. Check the backend is running and the phone is connected."
-    }
+    /** Runs a call; returns a user-facing error message, or null on success. */
+    private suspend fun call(block: suspend () -> Unit): String? = apiCall(json, block).exceptionOrNull()?.message
 
     private fun readPdf(uri: Uri): Pair<String, ByteArray>? = runCatching {
         val resolver = context.contentResolver

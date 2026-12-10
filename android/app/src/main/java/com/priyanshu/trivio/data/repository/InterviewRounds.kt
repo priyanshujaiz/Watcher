@@ -1,4 +1,4 @@
-package com.priyanshu.trivio.data.repository
+﻿package com.priyanshu.trivio.data.repository
 
 import com.priyanshu.trivio.data.model.Category
 import com.priyanshu.trivio.data.model.Difficulty.EASY
@@ -10,7 +10,7 @@ import javax.inject.Singleton
 
 /** Rounds per category: each pairs an interviewer who fits the topic with a question level. */
 @Singleton
-class FakeInterviewRepository @Inject constructor() : InterviewRepository {
+class InterviewRounds @Inject constructor() : InterviewRepository {
 
     override fun rounds(category: Category): List<Round> = when (category) {
         Category.PROJECTS -> listOf(

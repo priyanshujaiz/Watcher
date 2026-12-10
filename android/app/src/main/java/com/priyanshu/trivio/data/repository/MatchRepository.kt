@@ -1,20 +1,17 @@
 package com.priyanshu.trivio.data.repository
 
-import com.priyanshu.trivio.core.network.ErrorBody
 import com.priyanshu.trivio.core.network.MatchCreateDto
 import com.priyanshu.trivio.core.network.MatchSummaryDto
 import com.priyanshu.trivio.core.network.TrivioApi
+import com.priyanshu.trivio.core.network.apiCall
 import com.priyanshu.trivio.data.model.MatchResult
 import com.priyanshu.trivio.data.model.MatchState
 import com.priyanshu.trivio.data.model.MatchSummary
 import com.priyanshu.trivio.data.model.Suggestion
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
-import retrofit2.HttpException
-import java.io.IOException
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -66,18 +63,7 @@ class MatchRepository @Inject constructor(
         scoreBefore = scoreBefore, scoreAfter = scoreAfter, dateLabel = dateLabel(createdAt),
     )
 
-    private suspend fun <T> call(block: suspend () -> T): Result<T> = try {
-        Result.success(block())
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: HttpException) {
-        val detail = e.response()?.errorBody()?.string()?.let {
-            runCatching { json.decodeFromString<ErrorBody>(it).detail }.getOrNull()
-        }
-        Result.failure(ApiError(detail ?: "Something went wrong on the server (${e.code()}). Try again."))
-    } catch (_: IOException) {
-        Result.failure(ApiError("Can't reach the server. Check the backend is running and the phone is connected."))
-    }
+    private suspend fun <T> call(block: suspend () -> T): Result<T> = apiCall(json, block)
 
     private companion object {
         val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)

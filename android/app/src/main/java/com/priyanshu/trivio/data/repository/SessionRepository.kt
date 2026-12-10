@@ -2,8 +2,8 @@ package com.priyanshu.trivio.data.repository
 
 import com.priyanshu.trivio.BuildConfig
 import com.priyanshu.trivio.core.network.AnswerDto
-import com.priyanshu.trivio.core.network.ErrorBody
 import com.priyanshu.trivio.core.network.HintRequestDto
+import com.priyanshu.trivio.core.network.apiCall
 import com.priyanshu.trivio.data.model.Hint
 import com.priyanshu.trivio.core.network.InterviewDetailDto
 import com.priyanshu.trivio.core.network.InterviewSummaryDto
@@ -23,13 +23,10 @@ import com.priyanshu.trivio.data.model.Report
 import com.priyanshu.trivio.data.model.ReportState
 import com.priyanshu.trivio.data.model.ScoreAxis
 import com.priyanshu.trivio.data.model.TopicScore
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.Json
-import retrofit2.HttpException
-import java.io.IOException
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -107,18 +104,7 @@ class SessionRepository @Inject constructor(
 
     // ------------------------------------------------------------------ helpers
 
-    private suspend fun <T> call(block: suspend () -> T): Result<T> = try {
-        Result.success(block())
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: HttpException) {
-        val detail = e.response()?.errorBody()?.string()?.let {
-            runCatching { json.decodeFromString<ErrorBody>(it).detail }.getOrNull()
-        }
-        Result.failure(ApiError(detail ?: "Something went wrong on the server (${e.code()}). Try again."))
-    } catch (_: IOException) {
-        Result.failure(ApiError("Can't reach the server. Check the backend is running and the phone is connected."))
-    }
+    private suspend fun <T> call(block: suspend () -> T): Result<T> = apiCall(json, block)
 
     private fun TurnDto.toModel() = InterviewerTurn(
         interviewId = interviewId, turn = turn, text = text, isFollowUp = kind == "follow_up",

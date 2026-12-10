@@ -20,6 +20,7 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
 from app.config import get_settings
@@ -127,13 +128,26 @@ def clip(text: str, voice: str, style: str, *, cache: bool = False) -> Clip:
         return c
 
 
-def warm(texts: list[str], voice: str, style: str) -> None:
-    """Starts generating (and caching) these clips in the background, e.g. an interview's questions."""
-    for t in texts:
-        try:
-            clip(t, voice, style, cache=True)
-        except TTSNotConfigured:
-            return
+_warm_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="tts-warm")
+
+
+def _warm_one(text: str, voice: str, style: str) -> None:
+    try:
+        for _ in clip(text, voice, style, cache=True).chunks():   # wait until it is recorded
+            pass
+    except Exception as e:  # noqa: BLE001 - warming is best effort
+        log.info("Warming %r failed: %s", text[:40], e)
+
+
+def warm(texts: list[str], voice: str, style: str) -> list[Future]:
+    """Records (and caches) these clips in the background, 4 at a time, e.g. an interview's questions.
+    Already-cached text is skipped. Returns the futures, for callers that want to wait."""
+    pending = [t for t in dict.fromkeys(texts) if not _cached(t, voice, style)]
+    return [_warm_pool.submit(_warm_one, t, voice, style) for t in pending]
+
+
+def _cached(text: str, voice: str, style: str) -> bool:
+    return (CACHE_DIR / f"{hashlib.sha256(f'{TTS_MODEL}|{voice}|{style}|{text}'.encode()).hexdigest()}.mp3").exists()
 
 
 class TurnSpeech:

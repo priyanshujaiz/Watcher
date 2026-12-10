@@ -1,18 +1,13 @@
 package com.priyanshu.trivio.core.di
 
-import android.content.Context
-import androidx.room.Room
 import com.priyanshu.trivio.BuildConfig
-import com.priyanshu.trivio.core.database.InterviewDao
-import com.priyanshu.trivio.core.database.TrivioDatabase
 import com.priyanshu.trivio.core.network.TrivioApi
-import com.priyanshu.trivio.data.repository.FakeInterviewRepository
 import com.priyanshu.trivio.data.repository.InterviewRepository
+import com.priyanshu.trivio.data.repository.InterviewRounds
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
-import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -55,23 +50,9 @@ object NetworkModule {
 
 @Module
 @InstallIn(SingletonComponent::class)
-object DatabaseModule {
-
-    @Provides
-    @Singleton
-    fun database(@ApplicationContext context: Context): TrivioDatabase =
-        Room.databaseBuilder(context, TrivioDatabase::class.java, "trivio.db").build()
-
-    @Provides
-    fun interviewDao(db: TrivioDatabase): InterviewDao = db.interviewDao()
-}
-
-@Module
-@InstallIn(SingletonComponent::class)
 abstract class RepositoryModule {
 
-    /** Swap FakeInterviewRepository for the real one in Phase 2+. */
     @Binds
     @Singleton
-    abstract fun interviewRepository(impl: FakeInterviewRepository): InterviewRepository
+    abstract fun interviewRepository(impl: InterviewRounds): InterviewRepository
 }

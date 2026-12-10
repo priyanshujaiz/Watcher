@@ -78,6 +78,31 @@ PERSONAS = {
 
 LEVELS = ("easy", "medium", "hard")
 
+# Which interviewers the app offers in each category (see the app's InterviewRounds), so their
+# greetings can be recorded ahead of time.
+ROUND_PERSONAS = {
+    "projects": ("intern", "manager", "senior"),
+    "dsa": ("intern", "senior"),
+    "system_design": ("intern", "senior"),
+    "architecture": ("intern", "senior"),
+    "behavioral": ("hr", "manager"),
+    "what_if": ("sre",),
+}
+
+
+def warm_voices(first_name: str | None) -> list:
+    """Records every greeting, acknowledgement and closing line the user's interviews can use, so
+    even a first interview with a new interviewer starts speaking at once. Returns the futures."""
+    from app import tts
+
+    futures = []
+    for category, pids in ROUND_PERSONAS.items():
+        for pid in pids:
+            p = persona(pid)
+            texts = [greeting(first_name, pid, category, MAIN_QUESTIONS), closing_line(first_name), *REACTIONS.values()]
+            futures += tts.warm(texts, p["voice"], p["tts"])
+    return futures
+
 # How many main questions of each difficulty an interview at a given level asks.
 LEVEL_MIX = {
     "easy": {"easy": 3, "medium": 2, "hard": 0},

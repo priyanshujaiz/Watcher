@@ -211,6 +211,12 @@ def start_interview(body: StartIn, db: Session = Depends(get_db), user: User = D
                                 (plan[0]["question"], True)])
     db.commit()
     _prepare_speech(iv, idx)
+    try:
+        from app.llm import get_llm
+
+        get_llm().warm()   # the first answer / hint won't wait for a fresh connection
+    except Exception:
+        pass
     # Voice the rest of the plan in the background, so "next question" turns only wait for the reaction.
     p = persona(body.persona)
     tts.warm([q["question"] for q in plan[1:]] + [closing_line(name), *REACTIONS.values()], p["voice"], p["tts"])

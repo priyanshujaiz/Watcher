@@ -36,6 +36,9 @@ class LLM(ABC):
     live_model: str   # fast model: live interview turns
     live_effort: str
 
+    def warm(self) -> None:
+        """Optional: prepare the connection before a latency-sensitive call."""
+
     @abstractmethod
     def generate(self, prompt: str, *, system: str | None = None, model: str | None = None,
                  effort: str = "medium", max_tokens: int = 16000, timeout: float | None = None) -> str:
@@ -77,6 +80,13 @@ class OpenAILLM(LLM):
                 if getattr(part, "type", None) == "refusal":
                     return part.refusal
         return None
+
+    def warm(self) -> None:
+        """Opens the HTTPS connection in the background (no tokens used), so the first live call
+        of an interview doesn't pay for the handshake."""
+        import threading
+
+        threading.Thread(target=lambda: self._client.models.retrieve(self.live_model), daemon=True).start()
 
     def generate(self, prompt, *, system=None, model=None, effort="medium", max_tokens=16000, timeout=None):
         client = self._client.with_options(timeout=timeout, max_retries=0) if timeout else self._client
