@@ -8,13 +8,13 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
-// Backend URL. Emulator reaches the laptop at 10.0.2.2.
-// For a real phone, set `trivio.baseUrl=http://<laptop-ip>:8000/` in local.properties (not committed).
+// Backend URL. Default works on phone AND emulator after `adb reverse tcp:8000 tcp:8000`
+// (run scripts/dev-connect.ps1). To use Wi-Fi instead, set `trivio.baseUrl=http://<laptop-ip>:8000/` in local.properties.
 val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
-val baseUrl: String = localProps.getProperty("trivio.baseUrl") ?: "http://10.0.2.2:8000/"
+val baseUrl: String = localProps.getProperty("trivio.baseUrl") ?: "http://127.0.0.1:8000/"
 
 android {
     namespace = "com.priyanshu.trivio"

@@ -1,5 +1,6 @@
 package com.priyanshu.trivio.core.network
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import retrofit2.http.GET
 
@@ -10,4 +11,10 @@ interface TrivioApi {
 }
 
 @Serializable
-data class HealthResponse(val status: String)
+data class HealthResponse(
+    val status: String,
+    val database: Boolean,
+    val redis: Boolean,
+    @SerialName("llm_configured") val llmConfigured: Boolean,
+    val version: String,
+)

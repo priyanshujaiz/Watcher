@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.MaterialTheme
@@ -45,22 +46,41 @@ import com.priyanshu.trivio.core.designsystem.components.SurfaceCard
 import com.priyanshu.trivio.core.designsystem.theme.TrivioColors
 import com.priyanshu.trivio.data.model.Profile
 import com.priyanshu.trivio.data.repository.InterviewRepository
+import com.priyanshu.trivio.data.repository.ServerStatus
+import com.priyanshu.trivio.data.repository.SystemRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
-class ProfileViewModel @Inject constructor(repo: InterviewRepository) : ViewModel() {
+class ProfileViewModel @Inject constructor(
+    repo: InterviewRepository,
+    private val system: SystemRepository,
+) : ViewModel() {
     val profile: StateFlow<Profile?> =
         repo.profile().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val _server = MutableStateFlow<ServerStatus>(ServerStatus.Checking)
+    val server: StateFlow<ServerStatus> = _server.asStateFlow()
+
+    init { checkServer() }
+
+    fun checkServer() {
+        _server.value = ServerStatus.Checking
+        viewModelScope.launch { _server.value = system.serverStatus() }
+    }
 }
 
 /** Who you are + the sources Trivio learns from (resume, GitHub) + settings. */
 @Composable
 fun ProfileScreen(viewModel: ProfileViewModel = hiltViewModel()) {
     val state by viewModel.profile.collectAsStateWithLifecycle()
+    val server by viewModel.server.collectAsStateWithLifecycle()
     val profile = state ?: return
 
     LazyColumn(
@@ -101,6 +121,7 @@ fun ProfileScreen(viewModel: ProfileViewModel = hiltViewModel()) {
         item { SectionHeader("Settings", Modifier.padding(top = 8.dp)) }
         item { ListRow("Notifications", "Reminders and new job alerts", leading = { IconBadge(Icons.Rounded.Notifications) }) }
         item { ListRow("Privacy and data", "Download or delete your data", leading = { IconBadge(Icons.Rounded.Shield) }) }
+        item { ServerRow(server, onRetry = viewModel::checkServer) }
         item {
             ListRow(
                 "Sign out",
@@ -149,4 +170,25 @@ private fun SourceCard(title: String, detail: String, action: String, icon: @Com
             }
         }
     }
+}
+
+/** Backend connection status. Tap to check again. */
+@Composable
+private fun ServerRow(status: ServerStatus, onRetry: () -> Unit) {
+    val (subtitle, dot) = when (status) {
+        ServerStatus.Checking -> "Checking…" to TrivioColors.Faint
+        ServerStatus.Offline -> "Can't reach the server. Is the backend running?" to TrivioColors.Weak
+        is ServerStatus.Online -> when {
+            !status.servicesOk -> "Connected, but the database or queue is down" to TrivioColors.Fair
+            !status.claudeReady -> "Connected. Claude API key not set yet" to TrivioColors.Fair
+            else -> "Connected. Claude is ready" to TrivioColors.Good
+        }
+    }
+    ListRow(
+        title = "Server",
+        subtitle = subtitle,
+        leading = { IconBadge(Icons.Rounded.Dns) },
+        trailing = { Box(Modifier.size(12.dp).background(dot, CircleShape)) },
+        onClick = onRetry,
+    )
 }

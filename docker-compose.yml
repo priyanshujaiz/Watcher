@@ -1,0 +1,36 @@
+# Local development services for the Trivio backend.
+# Start:  docker compose up -d      Stop: docker compose down      (data is kept in named volumes)
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    container_name: trivio-db
+    environment:
+      POSTGRES_USER: trivio
+      POSTGRES_PASSWORD: trivio
+      POSTGRES_DB: trivio
+    ports:
+      - "5433:5432"   # 5433 on the laptop, because a local Postgres already uses 5432
+    volumes:
+      - trivio-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trivio -d trivio"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: trivio-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - trivio-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  trivio-db:
+  trivio-redis:

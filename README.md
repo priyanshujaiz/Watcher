@@ -1,9 +1,9 @@
-# AI Interview Agent
+# Trivio
 
 A personal AI-powered interview preparation app for Android.
 
-It reads your resume and GitHub projects, runs realistic voice mock interviews based on your own
-experience, gives a detailed report after each one, and tracks your weak topics over time.
+Trivio reads your resume and GitHub projects, runs realistic voice mock interviews based on your
+own experience, gives a detailed report after each one, and tracks your weak topics over time.
 
 ## Features (planned)
 - Resume and GitHub analysis → personalised interview questions
@@ -20,21 +20,65 @@ Early development (MVP in progress).
 
 ## Repo layout
 ```
-android/       Android app (Kotlin + Jetpack Compose)        — coming in Phase 1
-backend/       API + background workers (Python, FastAPI)    — coming in Phase 2
-voice-agent/   Real-time voice interviewer (LiveKit Agents)  — coming later
+android/            Android app (Kotlin + Jetpack Compose)
+backend/            API + background worker (Python 3.12, FastAPI, RQ)
+scripts/            Dev helpers (start backend, connect devices)
+docker-compose.yml  Local Postgres (pgvector) + Redis
 ```
 
 ## Tech
 - **Android:** Kotlin, Jetpack Compose, MVVM, Hilt, Retrofit, Room
-- **Backend:** FastAPI, Postgres + pgvector, Redis, background workers
-- **Voice:** LiveKit (WebRTC), streaming speech-to-text → LLM → text-to-speech
+- **Backend:** FastAPI, SQLAlchemy + Alembic, Postgres + pgvector, Redis + RQ
+- **AI:** Claude (Anthropic API)
+- **Voice (later):** LiveKit (WebRTC), streaming speech-to-text → LLM → text-to-speech
 
-## Development setup
-Requirements: Android Studio (latest stable), Android SDK, Docker Desktop, Python 3.12, Git.
+---
 
-Backend virtual environment (Windows):
+## Run it locally (Windows)
+
+Requirements: Android Studio, Docker Desktop, Python 3.12, Git.
+
+### 1. One-time backend setup
+```powershell
+py -3.12 -m venv backend\.venv
+backend\.venv\Scripts\pip install -r backend\requirements.txt
+copy backend\.env.example backend\.env      # then put your Claude key in backend\.env
 ```
-py -3.12 -m venv backend/.venv
-backend\.venv\Scripts\activate
+`backend\.env` is git-ignored. Set `ANTHROPIC_API_KEY=sk-ant-...` there.
+
+### 2. Start the backend (every time)
+With Docker Desktop running:
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\dev-start.ps1
 ```
+This starts Postgres + Redis, applies migrations and opens two windows: the API
+(http://localhost:8000/docs) and the background worker.
+
+### 3. Connect your phone or emulator
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\dev-connect.ps1
+```
+The app talks to `http://127.0.0.1:8000`; this script tunnels that port from each connected device
+to the laptop over USB (`adb reverse`). Run it again after you re-plug the phone or restart the emulator.
+
+### 4. Run the app
+Open `android/` in Android Studio, pick your device at the top, press **Run** ▶.
+Check **Profile → Server**: it should say *Connected. Claude is ready*.
+
+---
+
+## Running on a real Android phone
+
+1. **Turn on Developer options:** Settings → About phone → tap *Build number* 7 times.
+2. **Turn on USB debugging:** Settings → System → Developer options → *USB debugging*.
+3. **OnePlus / OPPO / realme (ColorOS):** in Developer options also turn on
+   *Install via USB* and turn off *Verify apps over USB*. Without this, installs fail with
+   `INSTALL_FAILED_VERIFICATION_FAILURE`. Some phones ask you to sign in to the phone's account first.
+4. **Xiaomi (MIUI/HyperOS):** turn on *Install via USB* and *USB debugging (Security settings)*.
+5. Plug the phone in with a data USB cable and tap **Allow** on the "Allow USB debugging?" prompt.
+6. Check it's visible: `adb devices` should list it as `device`.
+7. Run `scripts\dev-connect.ps1`, then press **Run** in Android Studio with the phone selected.
+
+**Wi-Fi instead of USB (optional):** add `trivio.baseUrl=http://<laptop-ip>:8000/` to
+`android/local.properties` (find the IP with `ipconfig`), rebuild, and allow Python through the
+Windows firewall on private networks. Phone and laptop must be on the same Wi-Fi.
