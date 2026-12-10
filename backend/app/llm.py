@@ -12,7 +12,7 @@ Three ways to call the model:
 
 import base64
 from abc import ABC, abstractmethod
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import TypeVar
 
 from pydantic import BaseModel
@@ -48,8 +48,11 @@ class LLM(ABC):
     @abstractmethod
     def structured(self, prompt: str, schema: type[T], *, system: str | None = None,
                    model: str | None = None, effort: str = "medium", max_tokens: int = 16000,
-                   pdf: bytes | None = None) -> T:
-        """pdf: optional PDF file sent alongside the prompt (e.g. a scanned resume)."""
+                   pdf: bytes | None = None, on_text: Callable[[str], None] | None = None) -> T:
+        """
+        pdf: optional PDF file sent alongside the prompt (e.g. a scanned resume).
+        on_text: optional callback with the JSON written so far, to act on early fields (where supported).
+        """
 
 
 # ---------------------------------------------------------------- OpenAI (Responses API)
@@ -100,7 +103,8 @@ class OpenAILLM(LLM):
             if (why := self._refusal(s.get_final_response())) is not None:
                 raise LLMRefused(why)
 
-    def structured(self, prompt, schema, *, system=None, model=None, effort="medium", max_tokens=16000, pdf=None):
+    def structured(self, prompt, schema, *, system=None, model=None, effort="medium", max_tokens=16000, pdf=None,
+                   on_text=None):
         if pdf is not None:
             data = base64.standard_b64encode(pdf).decode()
             input_ = [{"role": "user", "content": [
@@ -109,14 +113,19 @@ class OpenAILLM(LLM):
             ]}]
         else:
             input_ = prompt
-        r = self._client.responses.parse(
-            model=model or self.model,
-            instructions=system,
-            input=input_,
-            text_format=schema,
-            reasoning={"effort": effort},
-            max_output_tokens=max_tokens,
-        )
+        kwargs = dict(model=model or self.model, instructions=system, input=input_, text_format=schema,
+                      reasoning={"effort": effort}, max_output_tokens=max_tokens)
+        if on_text is None:
+            r = self._client.responses.parse(**kwargs)
+        else:
+            # Stream the JSON as it is written so the caller can act on early fields.
+            text = ""
+            with self._client.responses.stream(**kwargs) as s:
+                for ev in s:
+                    if ev.type == "response.output_text.delta":
+                        text += ev.delta
+                        on_text(text)
+                r = s.get_final_response()
         if r.output_parsed is None:
             raise LLMRefused(self._refusal(r) or "No structured output returned")
         return r.output_parsed
@@ -171,7 +180,9 @@ class ClaudeLLM(LLM):
             yield from s.text_stream
             self._check(s.get_final_message())
 
-    def structured(self, prompt, schema, *, system=None, model=None, effort="medium", max_tokens=16000, pdf=None):
+    def structured(self, prompt, schema, *, system=None, model=None, effort="medium", max_tokens=16000, pdf=None,
+                   on_text=None):
+        # on_text (early partial output) is not used here: the result arrives in one piece.
         content = prompt
         if pdf is not None:
             content = [

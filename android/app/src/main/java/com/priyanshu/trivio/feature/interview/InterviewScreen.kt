@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -243,19 +244,24 @@ private fun Captions(s: InterviewUiState, onTyped: (String) -> Unit) {
                     shape = MaterialTheme.shapes.large,
                 )
             } else {
-                Box(
+                // Your words: a compact two-line strip that keeps the newest words in view.
+                val style = MaterialTheme.typography.bodyMedium
+                val twoLines = with(LocalDensity.current) { (style.lineHeight * 2).toDp() }
+                Row(
                     Modifier
                         .fillMaxWidth()
-                        .animateContentSize()
                         .clip(MaterialTheme.shapes.large)
                         .background(TrivioColors.VioletTint)
-                        .padding(14.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Icon(Icons.Rounded.Mic, null, tint = TrivioColors.Violet, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
                     Text(
                         s.answer.ifBlank { "Start speaking…" },
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = style,
                         color = if (s.answer.isBlank()) TrivioColors.Muted else TrivioColors.Ink,
-                        modifier = Modifier.heightIn(max = 110.dp).verticalScroll(rememberAutoScroll()),
+                        modifier = Modifier.weight(1f).height(twoLines).verticalScroll(rememberAutoScroll()),
                     )
                 }
             }

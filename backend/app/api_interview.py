@@ -22,12 +22,12 @@ from app import jobs
 from app.db import get_db
 from app.demo import get_current_user
 from app.interview import (
-    MAX_FOLLOW_UPS, MAX_QUESTIONS, PERSONAS, closing_line, decide, make_plan, opening_line, persona,
+    MAX_FOLLOW_UPS, MAX_QUESTIONS, PERSONAS, REACTIONS, closing_line, decide, greeting, make_plan, persona,
 )
+from app import tts
 from app.models import Interview, InterviewStatus, QuestionBank, User
 from app.question_bank import CATEGORIES
 from app.report import InterviewReport
-from app.tts import TTSNotConfigured, stream_speech
 
 router = APIRouter(prefix="/interviews", tags=["interviews"])
 
@@ -79,9 +79,41 @@ def _asked(iv: Interview) -> int:
     return sum(1 for t in iv.turns if t["role"] == "interviewer" and t["kind"] in ("question", "follow_up"))
 
 
-def _add_turn(iv: Interview, role: str, text: str, kind: str) -> int:
-    iv.turns = [*iv.turns, {"role": role, "text": text, "kind": kind, "q": iv.current, "at": _now().isoformat()}]
+def _add_turn(iv: Interview, role: str, text: str, kind: str,
+              speech: list[tuple[str, bool]] | None = None) -> int:
+    """speech: how an interviewer turn is voiced, as (text, cacheable) clips in order."""
+    turn = {"role": role, "text": text, "kind": kind, "q": iv.current, "at": _now().isoformat()}
+    if speech:
+        turn["speech"] = [{"text": t, "cache": c} for t, c in speech if t.strip()]
+    iv.turns = [*iv.turns, turn]
     return len(iv.turns) - 1
+
+
+def _say(iv: Interview, kind: str, parts: list[tuple[str, bool]]) -> int:
+    """Adds an interviewer turn made of (text, cacheable) parts."""
+    parts = [(t.strip(), c) for t, c in parts if t and t.strip()]
+    return _add_turn(iv, "interviewer", " ".join(t for t, _ in parts), kind, speech=parts)
+
+
+def _voice(iv: Interview, idx: int, speech: tts.TurnSpeech, already: set[str] = frozenset()) -> None:
+    """Adds the turn's clips (except those already added early) and closes it."""
+    p = persona(iv.persona)
+    t = iv.turns[idx]
+    try:
+        for s in t.get("speech") or [{"text": t["text"], "cache": False}]:
+            if s["text"] not in already:
+                speech.add(tts.clip(s["text"], p["voice"], p["tts"], cache=s["cache"]))
+    except tts.TTSNotConfigured:
+        pass  # the audio endpoint reports it; the app falls back to the phone's voice
+    finally:
+        speech.close()
+
+
+def _prepare_speech(iv: Interview, idx: int) -> tts.TurnSpeech:
+    """Starts voicing a turn now, so the audio is (nearly) ready when the app asks for it."""
+    speech = tts.open_turn(iv.id, idx)
+    _voice(iv, idx, speech)
+    return speech
 
 
 def _turn_out(iv: Interview, idx: int) -> TurnOut:
@@ -161,9 +193,14 @@ def start_interview(body: StartIn, db: Session = Depends(get_db), user: User = D
     iv = Interview(user_id=user.id, category=body.category, persona=body.persona, plan=plan, turns=[],
                    current=0, follow_ups=0, status=InterviewStatus.ACTIVE)
     db.add(iv)
-    idx = _add_turn(iv, "interviewer", opening_line(_first_name(user), body.persona, body.category,
-                                                     plan[0]["question"], len(plan)), "question")
+    name = _first_name(user)
+    idx = _say(iv, "question", [(greeting(name, body.persona, body.category, len(plan)), True),
+                                (plan[0]["question"], True)])
     db.commit()
+    _prepare_speech(iv, idx)
+    # Voice the rest of the plan in the background, so "next question" turns only wait for the reaction.
+    p = persona(body.persona)
+    tts.warm([q["question"] for q in plan[1:]] + [closing_line(name), *REACTIONS.values()], p["voice"], p["tts"])
     return _turn_out(iv, idx)
 
 
@@ -180,20 +217,41 @@ def answer(interview_id: uuid.UUID, body: AnswerIn, db: Session = Depends(get_db
 
     exchange = [t for t in iv.turns if t["q"] == iv.current]
     left = min(MAX_FOLLOW_UPS - iv.follow_ups, MAX_QUESTIONS - _asked(iv))
-    d = decide(iv.persona, iv.plan[iv.current], exchange, follow_ups_left=max(0, left))
+    # The reply will be the next turn. The app starts streaming its audio right away; the reaction is
+    # voiced as soon as the model has written it, before the rest of the decision is complete.
+    p = persona(iv.persona)
+    reply = len(iv.turns)
+    speech = tts.open_turn(iv.id, reply)
+    early: set[str] = set()
+
+    def on_reaction(text: str) -> None:
+        try:
+            speech.add(tts.clip(text, p["voice"], p["tts"], cache=True))  # recorded once per voice
+            early.add(text)
+        except tts.TTSNotConfigured:
+            pass
+
+    try:
+        d = decide(iv.persona, iv.plan[iv.current], exchange, follow_ups_left=max(0, left), on_reaction=on_reaction)
+    except Exception:
+        speech.close()
+        tts.forget_turn(iv.id, reply)
+        raise
 
     if d.decision == "follow_up" and left > 0:
         iv.follow_ups += 1
-        idx = _add_turn(iv, "interviewer", f"{d.reaction} {d.follow_up}".strip(), "follow_up")
+        idx = _say(iv, "follow_up", [(d.reaction_text, True), (d.follow_up or "", False)])
     elif iv.current + 1 < len(iv.plan) and _asked(iv) < MAX_QUESTIONS:
         iv.current += 1
         iv.follow_ups = 0
-        idx = _add_turn(iv, "interviewer", f"{d.reaction} {iv.plan[iv.current]['question']}".strip(), "question")
+        idx = _say(iv, "question", [(d.reaction_text, True), (iv.plan[iv.current]["question"], True)])
     else:
-        idx = _add_turn(iv, "interviewer", f"{d.reaction} {closing_line(_first_name(user))}".strip(), "closing")
+        idx = _say(iv, "closing", [(d.reaction_text, True), (closing_line(_first_name(user)), True)])
         _finish(db, iv)
+        _voice(iv, idx, speech, early)
         return _turn_out(iv, idx)
     db.commit()
+    _voice(iv, idx, speech, early)
     return _turn_out(iv, idx)
 
 
@@ -210,14 +268,21 @@ def end_interview(interview_id: uuid.UUID, db: Session = Depends(get_db),
 def turn_audio(interview_id: uuid.UUID, turn: int, db: Session = Depends(get_db),
                user: User = Depends(get_current_user)) -> StreamingResponse:
     iv = _get(db, user, interview_id)
-    if not 0 <= turn < len(iv.turns) or iv.turns[turn]["role"] != "interviewer":
-        raise HTTPException(status_code=404, detail="No audio for this turn.")
-    p = persona(iv.persona)
+    # The app may ask for a reply's audio before the reply exists (right after sending the answer):
+    # wait briefly for that turn to be opened.
+    speech = tts.find_turn(iv.id, turn, wait=0 if turn < len(iv.turns) else 10)
+    if speech is None:
+        db.refresh(iv)
+        if not 0 <= turn < len(iv.turns) or iv.turns[turn]["role"] != "interviewer":
+            raise HTTPException(status_code=404, detail="No audio for this turn.")
     try:
-        stream = stream_speech(iv.turns[turn]["text"], p["voice"], p["tts"])
+        speech = speech or _prepare_speech(iv, turn)
+        stream = speech.stream()
         first = next(stream)  # fail before headers are sent if the TTS call fails
-    except TTSNotConfigured as e:
+    except tts.TTSNotConfigured as e:
         raise HTTPException(status_code=503, detail=str(e))
+    except Exception:
+        raise HTTPException(status_code=502, detail="The interviewer's voice isn't available right now.")
 
     def body():
         yield first

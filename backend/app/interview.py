@@ -10,6 +10,8 @@ MAX_FOLLOW_UPS per main question, so a topic gets at most two questions.
 """
 
 import random
+import re
+from collections.abc import Callable
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -99,12 +101,15 @@ def make_plan(bank_questions: list[dict], asked_before: dict[str, int] | None = 
     return [q.model_dump() for q in picked]
 
 
-def opening_line(first_name: str | None, pid: str, category: str, first_question: str, total: int) -> str:
+def greeting(first_name: str | None, pid: str, category: str, total: int) -> str:
     who = persona(pid)["intro"]
     hello = f"Hi {first_name}!" if first_name else "Hi!"
     return (f"{hello} I'm your {who} today. We'll go through {total} questions on "
-            f"{CATEGORY_LABELS.get(category, category)}. Take your time and think out loud. "
-            f"Let's start. {first_question}")
+            f"{CATEGORY_LABELS.get(category, category)}. Take your time and think out loud. Let's start.")
+
+
+def opening_line(first_name: str | None, pid: str, category: str, first_question: str, total: int) -> str:
+    return f"{greeting(first_name, pid, category, total)} {first_question}"
 
 
 def closing_line(first_name: str | None) -> str:
@@ -112,18 +117,47 @@ def closing_line(first_name: str | None) -> str:
     return f"That's all the questions I had{name}. Thank you, that was a good conversation. Your report will be ready in a moment."
 
 
+# Short spoken acknowledgements. Their audio is recorded once per voice and cached, so the
+# interviewer answers almost the moment the candidate finishes; the model only picks one.
+REACTIONS: dict[str, str] = {
+    "got_it": "Got it.",
+    "thanks": "Okay, thanks.",
+    "makes_sense": "Alright, that makes sense.",
+    "fair": "Fair enough.",
+    "interesting": "Interesting.",
+    "hmm": "Hmm, okay.",
+    "walked_through": "Thanks for walking me through that.",
+    "dig_in": "Let me dig into that a bit.",
+    "move_on": "Okay, let's move on.",
+    "no_problem": "No problem, let's move on.",
+}
+
+
+MOVING_ON = {"move_on", "no_problem"}
+
+
 class TurnDecision(BaseModel):
+    # Decision and reaction come first (a few tokens) so the reaction can be played while the
+    # follow-up is still being written.
     decision: Literal["follow_up", "next"] = Field(
         description="follow_up: the answer is vague, incomplete or invites a deeper probe. next: move on."
     )
-    reaction: str = Field(
-        description="One short, natural spoken reaction to the answer (max 15 words). Neutral: do not say "
-                    "whether it was right or wrong, do not teach, do not repeat the question."
+    reaction: Literal[tuple(REACTIONS)] = Field(  # type: ignore[valid-type]
+        description="The spoken acknowledgement that fits: " + "; ".join(f"{k} = '{v}'" for k, v in REACTIONS.items())
+                    + ". Neutral: never signals right or wrong. move_on and no_problem only with decision next "
+                      "(no_problem when the candidate didn't know or declined); dig_in only with follow_up."
     )
     follow_up: str | None = Field(
-        description="If decision is follow_up: exactly ONE short question that asks ONE thing (max 25 words, "
-                    "a single question mark, no 'and also', no list of options), else null."
+        description="If decision is follow_up: optionally one short bridging sentence, then exactly ONE "
+                    "question that asks ONE thing (max 25 words in total, a single question mark). The "
+                    "question must not join two asks with 'and' (bad: 'What would it store, and how would "
+                    "you remove old entries?'; good: 'What would the map store?'). Do not repeat the "
+                    "acknowledgement. Else null."
     )
+
+    @property
+    def reaction_text(self) -> str:
+        return REACTIONS[self.reaction]
 
 
 DECISION_SYSTEM = """You are conducting a live spoken mock interview. {style}
@@ -133,9 +167,28 @@ A follow-up asks exactly one thing. Never bundle two or three questions together
 If the candidate says they don't know or don't want to answer, move on."""
 
 
-def decide(pid: str, question: dict, exchange: list[dict], follow_ups_left: int) -> TurnDecision:
-    """exchange = this question's turns so far (question, answers, follow-ups)."""
+_REACTION = re.compile(r'"reaction"\s*:\s*"(\w+)"')
+
+
+def decide(pid: str, question: dict, exchange: list[dict], follow_ups_left: int,
+           on_reaction: Callable[[str], None] | None = None) -> TurnDecision:
+    """
+    exchange = this question's turns so far (question, answers, follow-ups).
+    on_reaction is called with the spoken acknowledgement as soon as the model has picked it, before
+    the rest of the decision, so it can be played at once. It is called exactly once.
+    """
     from app.llm import get_llm
+
+    sent: list[str] = []
+
+    def watch(partial: str) -> None:
+        if sent or on_reaction is None:
+            return
+        m = _REACTION.search(partial)
+        if m and m.group(1) in REACTIONS:
+            sent.append(m.group(1))
+            on_reaction(REACTIONS[m.group(1)])
+
 
     q = BankQuestion.model_validate(question)
     convo = "\n".join(f"{'Interviewer' if t['role'] == 'interviewer' else 'Candidate'}: {t['text']}" for t in exchange)
@@ -145,14 +198,19 @@ def decide(pid: str, question: dict, exchange: list[dict], follow_ups_left: int)
         f"Possible follow-ups: {'; '.join(q.follow_ups)}\n"
         f"Difficulty: {q.difficulty}. When to follow up: {FOLLOW_UP_BAR.get(q.difficulty, FOLLOW_UP_BAR['medium'])}\n"
         f"Follow-ups you may still ask on this question: {follow_ups_left}"
-        f"{' (you must choose next)' if follow_ups_left == 0 else ''}\n\n"
+        f"{' (you must choose next, and must not use the dig_in reaction)' if follow_ups_left == 0 else ''}\n\n"
         f"Conversation on this question:\n{convo}"
     )
     llm = get_llm()
     d = llm.structured(prompt, TurnDecision, system=DECISION_SYSTEM.format(style=persona(pid)["style"]),
-                       model=llm.live_model, effort=llm.live_effort, max_tokens=600)
-    if follow_ups_left <= 0 or not d.follow_up:
-        d.decision = "next"
+                       model=llm.live_model, effort=llm.live_effort, max_tokens=600,
+                       on_text=watch if on_reaction else None)
+    if sent:
+        d.reaction = sent[0]  # keep the text and the audio already being spoken identical
+    elif on_reaction is not None:
+        on_reaction(d.reaction_text)
+    if follow_ups_left <= 0 or not d.follow_up or d.reaction in MOVING_ON:
+        d.decision = "next"  # e.g. it already said "let's move on": keep words and actions consistent
     else:
         d.follow_up = single_question(d.follow_up)
     return d

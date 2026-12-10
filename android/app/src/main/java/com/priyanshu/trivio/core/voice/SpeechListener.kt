@@ -2,6 +2,7 @@ package com.priyanshu.trivio.core.voice
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -17,9 +18,10 @@ import javax.inject.Inject
 /**
  * Turns the candidate's speech into text with the phone's speech recogniser.
  *
- * Interview answers include long thinking pauses, and Android's recogniser stops after a short
- * silence. So this keeps listening: each finished phrase is added to the answer and recognition
- * restarts, until [stop] is called (the candidate taps "Done").
+ * Interview answers include long thinking pauses. On Android 13+ this uses one continuous
+ * (segmented) session that hands back each phrase as it ends; on older phones, where the recogniser
+ * stops after a short silence, it restarts at once. Either way it keeps listening until [stop] is
+ * called (the candidate taps "Done"). Recognition runs on the device where possible.
  * Must be used from the main thread.
  */
 class SpeechListener @Inject constructor(@ApplicationContext private val context: Context) {
@@ -65,22 +67,40 @@ class SpeechListener @Inject constructor(@ApplicationContext private val context
 
     private fun listen() {
         if (!active) return
-        val r = SpeechRecognizer.createSpeechRecognizer(context)
-        recognizer = r
-        r.setRecognitionListener(listener)
+        // One recogniser for the whole answer: creating a new one per phrase costs time and words.
+        val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(context).also {
+            it.setRecognitionListener(listener)
+            recognizer = it
+        }
         r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            // Hints for longer pauses (not every recogniser honours them).
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 5000L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
+            // On-device recognition: words show up faster and nothing waits on the network.
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // Android 13+: one continuous session that hands back each phrase as it ends,
+                // instead of stopping at every pause. It ends only after a long silence.
+                putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION,
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 60_000L)
+            } else {
+                // Hints for longer pauses (not every recogniser honours them).
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 5000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
+            }
         })
     }
 
+    /** The session ended (silence, or a recogniser that doesn't do segments): start the next one. */
     private fun restartSoon() {
-        stopRecognizer()
-        if (active) main.postDelayed({ listen() }, 150)
+        if (active) main.post { listen() }
+    }
+
+    private fun commit(results: Bundle?) {
+        val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+        if (phrase.isNotBlank()) committed.append(phrase.trim()).append(' ')
+        show("")
     }
 
     private fun stopRecognizer() {
@@ -98,14 +118,22 @@ class SpeechListener @Inject constructor(@ApplicationContext private val context
         }
 
         override fun onResults(results: Bundle?) {
-            val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-            if (phrase.isNotBlank()) committed.append(phrase.trim()).append(' ')
-            show("")
+            commit(results)
             restartSoon()
         }
 
+        // Segmented sessions (Android 13+): a phrase finished, the session keeps listening.
+        override fun onSegmentResults(segmentResults: Bundle) = commit(segmentResults)
+
+        override fun onEndOfSegmentedSession() = restartSoon()
+
         override fun onError(error: Int) {
             when (error) {
+                // A previous session hadn't fully stopped: start over with a fresh recogniser.
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> {
+                    stopRecognizer()
+                    if (active) main.postDelayed({ listen() }, 100)
+                }
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
                     active = false
                     _error.value = "Microphone permission is off. Type your answer instead."

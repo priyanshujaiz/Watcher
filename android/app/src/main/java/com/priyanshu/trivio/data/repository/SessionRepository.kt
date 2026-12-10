@@ -96,8 +96,8 @@ class SessionRepository @Inject constructor(
         )
 
     /** Streams the interviewer's voice for one turn. */
-    fun audioUrl(turn: InterviewerTurn): String =
-        "${BuildConfig.BASE_URL}interviews/${turn.interviewId}/turns/${turn.turn}/audio"
+    fun audioUrl(interviewId: String, turn: Int): String =
+        "${BuildConfig.BASE_URL}interviews/$interviewId/turns/$turn/audio"
 
     // ------------------------------------------------------------------ helpers
 

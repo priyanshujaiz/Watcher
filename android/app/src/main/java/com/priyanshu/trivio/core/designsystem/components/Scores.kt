@@ -146,12 +146,14 @@ fun Pill(
     modifier: Modifier = Modifier,
     container: Color = TrivioColors.VioletTint,
     content: Color = TrivioColors.VioletDeep,
+    singleLine: Boolean = false,
 ) {
     Box(
         modifier
             .background(container, CircleShape)
             .padding(horizontal = 12.dp, vertical = 5.dp),
     ) {
-        Text(text, style = MaterialTheme.typography.labelMedium, color = content)
+        Text(text, style = MaterialTheme.typography.labelMedium, color = content,
+            maxLines = if (singleLine) 1 else Int.MAX_VALUE, softWrap = !singleLine)
     }
 }

@@ -1,5 +1,7 @@
 package com.priyanshu.trivio.feature.interview
 
+import android.os.SystemClock
+import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -103,29 +105,83 @@ class InterviewViewModel @Inject constructor(
 
     private fun start() {
         _state.update { it.copy(phase = Phase.STARTING, error = null) }
+        mark = SystemClock.elapsedRealtime()
         viewModelScope.launch {
             sessions.start(category, route.personaId)
-                .onSuccess { speak(it) }
+                .onSuccess { log("interview created"); onTurnText(it) }
                 .onFailure { fail(it.message) { start() } }
         }
     }
 
-    private fun speak(turn: InterviewerTurn) {
+    // ------------------------------------------------------------------ interviewer voice
+    //
+    // The text of a turn and its voice arrive separately: after an answer, the voice is requested at
+    // once (the server starts speaking the reaction while it is still deciding the rest), and the
+    // text comes back when the decision is complete. These handlers keep the screen in step with
+    // whichever arrives first.
+
+    private enum class Voice { LOADING, PLAYING, DONE, FAILED }
+
+    private var voiceTurn = -1
+    private var voice = Voice.LOADING
+    private var mark = 0L  // when the user acted (start / Done), for latency logs
+
+    private fun playVoice(interviewId: String, turn: Int) {
+        voiceTurn = turn
+        voice = Voice.LOADING
+        player.play(
+            url = sessions.audioUrl(interviewId, turn),
+            onStart = { onVoiceStarted() },
+            onDone = { voice = Voice.DONE; if (textKnown()) afterSpeaking() },
+            onError = { log("AI voice failed, using phone voice"); voice = Voice.FAILED; current?.takeIf { textKnown() }?.let(::speakFallback) },
+        )
+    }
+
+    private fun textKnown() = current?.turn == voiceTurn
+
+    private fun onTurnText(turn: InterviewerTurn) {
         current = turn
+        val sameTurn = turn.turn == voiceTurn
         _state.update {
             it.copy(
-                phase = Phase.SPEAKING, caption = turn.text, captionShown = 0, isFollowUp = turn.isFollowUp,
+                caption = turn.text, captionShown = 0, isFollowUp = turn.isFollowUp,
                 questionNumber = turn.questionNumber, totalQuestions = turn.totalQuestions,
-                answer = "", error = null, hint = null,
             )
         }
+        if (!sameTurn) {
+            playVoice(turn.interviewId, turn.turn)
+            return
+        }
+        when (voice) {
+            Voice.LOADING -> Unit
+            Voice.PLAYING -> revealCaption(turn.text)
+            Voice.DONE -> afterSpeaking()
+            Voice.FAILED -> speakFallback(turn)
+        }
+    }
+
+    private fun onVoiceStarted() {
+        log("voice started (turn $voiceTurn)")
+        voice = Voice.PLAYING
+        enterSpeaking()
+        val turn = current
+        if (turn != null && textKnown()) revealCaption(turn.text)
+        else _state.update { it.copy(caption = "…", captionShown = 1) }  // words follow once the text arrives
+    }
+
+    private fun speakFallback(turn: InterviewerTurn) {
+        enterSpeaking()
+        player.speak(turn.text, onStart = { revealCaption(turn.text) }, onDone = { voice = Voice.DONE; afterSpeaking() })
+    }
+
+    private fun enterSpeaking() {
+        if (_state.value.phase == Phase.SPEAKING) return
+        _state.update { it.copy(phase = Phase.SPEAKING, answer = "", error = null, hint = null) }
         simulateSpeakingLevel()
-        player.play(
-            url = sessions.audioUrl(turn),
-            fallbackText = turn.text,
-            onStart = { revealCaption(turn.text) },
-            onDone = { afterSpeaking() },
-        )
+    }
+
+    private fun log(event: String) {
+        Log.d(LATENCY_TAG, "$event: ${SystemClock.elapsedRealtime() - mark}ms")
     }
 
     /**
@@ -175,7 +231,11 @@ class InterviewViewModel @Inject constructor(
     /** Big centre button: skip the interviewer's audio, or submit the answer. */
     fun onMainButton() {
         when (_state.value.phase) {
-            Phase.SPEAKING -> { player.stop(); afterSpeaking() }
+            Phase.SPEAKING -> {
+                player.stop()
+                voice = Voice.DONE
+                if (textKnown()) afterSpeaking()
+            }
             Phase.LISTENING -> submit()
             else -> Unit
         }
@@ -212,10 +272,16 @@ class InterviewViewModel @Inject constructor(
             return
         }
         _state.update { it.copy(phase = Phase.THINKING, answer = text, hint = null) }
+        mark = SystemClock.elapsedRealtime()
+        // The reply is the turn after this answer. Ask for its voice now: the server starts speaking
+        // the reaction while it is still deciding the next question.
+        playVoice(turn.interviewId, turn.turn + 2)
         viewModelScope.launch {
             sessions.answer(turn.interviewId, text)
-                .onSuccess { speak(it) }
+                .onSuccess { log("reply text received"); onTurnText(it) }
                 .onFailure { e ->
+                    player.stop()
+                    voiceTurn = -1
                     _state.update { it.copy(phase = Phase.LISTENING) }
                     fail(e.message) { _state.update { it.copy(phase = Phase.LISTENING, answer = text) }; submit() }
                 }
@@ -273,6 +339,7 @@ class InterviewViewModel @Inject constructor(
     private companion object {
         /** The AI voice speaks about 14 characters a second (measured). */
         const val CHARS_PER_MS = 0.014
+        const val LATENCY_TAG = "TrivioLatency"
 
 
         fun personaTitle(id: String) = when (id) {

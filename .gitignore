@@ -69,6 +69,7 @@ __pycache__/
 
 # ===== Uploaded files / local data =====
 uploads/
+backend/cache/
 media/
 
 # ===== OS / editor =====

@@ -3,7 +3,19 @@ package com.priyanshu.trivio.feature.profile
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -170,6 +182,9 @@ fun ProfileScreen(viewModel: ProfileViewModel = hiltViewModel()) {
     }
     val pickPdf = { picker.launch(arrayOf("application/pdf")) }
 
+    var detail by remember { mutableStateOf<Detail?>(null) }
+    detail?.let { DetailSheet(it, onDismiss = { detail = null }) }
+
     LazyColumn(
         Modifier.fillMaxSize().statusBarsPadding(),
         contentPadding = PaddingValues(start = PagePadding, end = PagePadding, top = 16.dp, bottom = 24.dp),
@@ -181,27 +196,33 @@ fun ProfileScreen(viewModel: ProfileViewModel = hiltViewModel()) {
             item { ErrorCard(loadError!!, onRetry = viewModel::load) }
         }
 
-        item { SectionHeader("Interview sources", Modifier.padding(top = 8.dp)) }
-        item { ResumeCard(profile?.resume, uploading, uploadError, onPick = pickPdf) }
-        item { GitHubCard(profile?.github, githubError, onManage = { showGitHubDialog = true }) }
-
         val p = profile
+        if (p != null && p.hasParsedData) item { StatStrip(p) }
+
+        item { SectionHeader("Interview sources", Modifier.padding(top = 8.dp)) }
+        item {
+            SourcesCard(
+                profile?.resume, uploading, uploadError, onPick = pickPdf,
+                github = profile?.github, githubError = githubError, onManage = { showGitHubDialog = true },
+            )
+        }
+
         if (p != null && p.hasParsedData) {
-            item { SectionHeader("Skills found", Modifier.padding(top = 8.dp)) }
+            item { SectionHeader("Skills", Modifier.padding(top = 8.dp)) }
             item { SkillsBlock(p) }
 
             if (p.projects.isNotEmpty()) {
                 item { SectionHeader("Projects", Modifier.padding(top = 8.dp)) }
-                items(p.projects) { ProjectCard(it) }
+                item { TileRow(p.projects.map { it.toDetail() }, onOpen = { detail = it }) }
             }
             val repos = p.github?.repos.orEmpty()
             if (repos.isNotEmpty()) {
                 item { SectionHeader("From GitHub", Modifier.padding(top = 8.dp)) }
-                items(repos) { RepoCard(it) }
+                item { TileRow(repos.map { it.toDetail() }, onOpen = { detail = it }) }
             }
             if (p.experience.isNotEmpty()) {
                 item { SectionHeader("Experience", Modifier.padding(top = 8.dp)) }
-                items(p.experience) { ExperienceCard(it) }
+                item { ExperienceCard(p.experience, onOpen = { detail = it }) }
             }
             if (p.education.isNotEmpty()) {
                 item { SectionHeader("Education", Modifier.padding(top = 8.dp)) }
@@ -217,6 +238,163 @@ fun ProfileScreen(viewModel: ProfileViewModel = hiltViewModel()) {
 
         item { SectionHeader("App", Modifier.padding(top = 8.dp)) }
         item { ServerRow(server, onRetry = viewModel::checkServer) }
+    }
+}
+
+// ------------------------------------------------------------------ summary
+
+/** The profile at a glance: what Trivio has to ask you about. */
+@Composable
+private fun StatStrip(p: Profile) {
+    val stats = listOfNotNull(
+        p.projects.size to "Projects",
+        p.skills.size to "Skills",
+        p.github?.repos?.size?.takeIf { it > 0 }?.let { it to "Repos" },
+        p.bank?.total?.takeIf { it > 0 }?.let { it to "Questions" },
+    )
+    SurfaceCard(padding = PaddingValues(vertical = 14.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            stats.forEachIndexed { i, (value, label) ->
+                if (i > 0) VerticalDivider(Modifier.height(32.dp), color = TrivioColors.Line)
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("$value", style = MaterialTheme.typography.titleLarge, color = TrivioColors.Ink)
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = TrivioColors.Muted)
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ details (tiles + sheet)
+
+/** Something with more to read than fits on a tile: shown compact, opened in a sheet. */
+private data class Detail(
+    val title: String,
+    val subtitle: String?,
+    val summary: String,
+    val bullets: List<String>,
+    val tags: List<String>,
+    val isRepo: Boolean = false,
+)
+
+private fun ProjectItem.toDetail(): Detail {
+    // Resume titles often read "Name -- tagline": show the tagline as a subtitle.
+    val parts = name.split(" -- ", " — ", limit = 2)
+    return Detail(
+        title = parts[0],
+        subtitle = listOfNotNull(parts.getOrNull(1), period).joinToString(" · ").ifEmpty { null },
+        summary = summary, bullets = highlights, tags = tech,
+    )
+}
+
+private fun RepoItem.toDetail() = Detail(
+    title = name, subtitle = null, summary = summary, bullets = emptyList(), tags = shortTags(stack), isRepo = true,
+)
+
+/**
+ * GitHub analysis describes the stack in phrases ("Docker for infrastructure and submission
+ * containers"). Pull out the technology names ("Docker") so they fit on a chip.
+ */
+private fun shortTags(entries: List<String>): List<String> =
+    entries.asSequence()
+        .map { if (':' in it) it.substringAfter(':') else it }
+        .map { it.replace(Regex("\\([^)]*\\)"), " ") }
+        .flatMap { it.split(Regex(",|;| and | with | via | for | on | using ")) }
+        .map { phrase ->
+            // Keep leading words that look like names (Capitalised, numbers, symbols); stop at plain words.
+            phrase.trim().split(Regex("\\s+"))
+                .takeWhile { w -> w.isNotEmpty() && (w[0].isUpperCase() || w[0].isDigit() || w.any { it in ".+#/" }) }
+                .take(3).joinToString(" ").trimEnd('.', ',')
+        }
+        .filter { it.length in 1..22 }
+        .distinctBy { it.lowercase() }
+        .toList()
+
+@Composable
+private fun TileRow(items: List<Detail>, onOpen: (Detail) -> Unit) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(items, key = { it.title }) { Tile(it, onClick = { onOpen(it) }) }
+    }
+}
+
+@Composable
+private fun Tile(d: Detail, onClick: () -> Unit) {
+    SurfaceCard(modifier = Modifier.width(272.dp).height(158.dp), padding = PaddingValues(16.dp), onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (d.isRepo) {
+                Icon(Icons.Rounded.Code, null, tint = TrivioColors.Ink, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(d.title, style = MaterialTheme.typography.titleMedium, color = TrivioColors.Ink,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        d.subtitle?.let {
+            Text(it, style = MaterialTheme.typography.labelSmall, color = TrivioColors.Muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(d.summary, style = MaterialTheme.typography.bodySmall, color = TrivioColors.Ink,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.weight(1f))
+        TagLine(d.tags, max = 4)
+    }
+}
+
+/** As many tags as fit on one line (at most [max]), then "+N" for the rest. Tags never wrap. */
+@Composable
+private fun TagLine(tags: List<String>, max: Int) {
+    val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
+    SubcomposeLayout { constraints ->
+        val loose = constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity)
+        val pills = subcompose("tags") { tags.take(max).forEach { Pill(it, singleLine = true) } }.map { it.measure(loose) }
+        val counters = mutableMapOf<Int, Placeable>()  // each slot may be composed once per pass
+        fun more(n: Int) = counters.getOrPut(n) {
+            subcompose("more$n") {
+                Pill("+$n", container = TrivioColors.Canvas, content = TrivioColors.Muted, singleLine = true)
+            }.first().measure(loose)
+        }
+
+        // Take tags while they (and a "+N" for what's left) fit in the width.
+        var count = 0
+        var used = 0
+        while (count < pills.size) {
+            val next = used + (if (count > 0) gap else 0) + pills[count].width
+            val rest = tags.size - (count + 1)
+            val reserve = if (rest > 0) gap + more(rest).width else 0
+            if (next + reserve > constraints.maxWidth) break
+            used = next
+            count++
+        }
+        val counter = (tags.size - count).takeIf { it > 0 }?.let { more(it) }
+        val height = (pills.take(count).map { it.height } + listOfNotNull(counter?.height)).maxOrNull() ?: 0
+        layout(constraints.maxWidth, height) {
+            var x = 0
+            pills.take(count).forEach { it.placeRelative(x, 0); x += it.width + gap }
+            counter?.placeRelative(x, 0)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DetailSheet(d: Detail, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = TrivioColors.Surface) {
+        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp)) {
+            Text(d.title, style = MaterialTheme.typography.headlineSmall, color = TrivioColors.Ink)
+            d.subtitle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = TrivioColors.Muted) }
+            Spacer(Modifier.height(14.dp))
+            Text(d.summary, style = MaterialTheme.typography.bodyMedium, color = TrivioColors.Ink)
+            if (d.bullets.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Bullets(d.bullets)
+            }
+            if (d.tags.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    d.tags.forEach { Pill(it) }
+                }
+            }
+        }
     }
 }
 
@@ -249,7 +427,8 @@ private fun Header(profile: Profile?) {
         }
         profile?.headline?.let {
             Spacer(Modifier.height(12.dp))
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = TrivioColors.Ink)
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = TrivioColors.Muted,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -268,11 +447,24 @@ private fun ErrorCard(message: String, onRetry: () -> Unit) {
 
 // ------------------------------------------------------------------ sources
 
+/** Resume and GitHub in one card: what the questions are built from. */
 @Composable
-private fun ResumeCard(resume: ResumeInfo?, uploading: Boolean, uploadError: String?, onPick: () -> Unit) {
-    SurfaceCard(padding = PaddingValues(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp)) {
+private fun SourcesCard(
+    resume: ResumeInfo?, uploading: Boolean, uploadError: String?, onPick: () -> Unit,
+    github: GitHubInfo?, githubError: String?, onManage: () -> Unit,
+) {
+    SurfaceCard(padding = PaddingValues(start = 14.dp, top = 4.dp, bottom = 4.dp, end = 6.dp)) {
+        ResumeRow(resume, uploading, uploadError, onPick)
+        HorizontalDivider(Modifier.padding(start = 54.dp, end = 8.dp), color = TrivioColors.Line)
+        GitHubRow(github, githubError, onManage)
+    }
+}
+
+@Composable
+private fun ResumeRow(resume: ResumeInfo?, uploading: Boolean, uploadError: String?, onPick: () -> Unit) {
+    Column(Modifier.padding(vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(Icons.Rounded.Description)
+            IconBadge(Icons.Rounded.Description, size = 40.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text("Resume", style = MaterialTheme.typography.titleMedium, color = TrivioColors.Ink)
@@ -282,9 +474,9 @@ private fun ResumeCard(resume: ResumeInfo?, uploading: Boolean, uploadError: Str
                     resume == null -> "No resume yet" to TrivioColors.Muted
                     resume.status == ResumeStatus.PROCESSING -> "Analysing your resume…" to TrivioColors.Violet
                     resume.status == ResumeStatus.FAILED -> (resume.error ?: "Couldn't read this resume") to TrivioColors.Weak
-                    else -> "${resume.filename}\nAnalysed ${resume.uploadedLabel}" to TrivioColors.Muted
+                    else -> "${resume.filename} · ${resume.uploadedLabel}" to TrivioColors.Muted
                 }
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (uploadError != null) {
                     Spacer(Modifier.height(4.dp))
                     Text(uploadError, style = MaterialTheme.typography.bodySmall, color = TrivioColors.Weak)
@@ -316,10 +508,10 @@ private fun ResumeCard(resume: ResumeInfo?, uploading: Boolean, uploadError: Str
 }
 
 @Composable
-private fun GitHubCard(github: GitHubInfo?, error: String?, onManage: () -> Unit) {
-    SurfaceCard(padding = PaddingValues(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp)) {
+private fun GitHubRow(github: GitHubInfo?, error: String?, onManage: () -> Unit) {
+    Column(Modifier.padding(vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(Icons.Rounded.Code, container = TrivioColors.Ink, tint = Color.White)
+            IconBadge(Icons.Rounded.Code, size = 40.dp, container = TrivioColors.Ink, tint = Color.White)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text("GitHub", style = MaterialTheme.typography.titleMedium, color = TrivioColors.Ink)
@@ -328,7 +520,7 @@ private fun GitHubCard(github: GitHubInfo?, error: String?, onManage: () -> Unit
                     github == null -> "Add your username to include your repos" to TrivioColors.Muted
                     github.status == ResumeStatus.PROCESSING -> "Reading @${github.username}'s repositories…" to TrivioColors.Violet
                     github.status == ResumeStatus.FAILED -> (github.error ?: "Couldn't analyse this account") to TrivioColors.Weak
-                    else -> "@${github.username} · ${github.repos.size} repos analysed" to TrivioColors.Muted
+                    else -> "@${github.username} · ${github.repos.size} repos" to TrivioColors.Muted
                 }
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (error != null) {
@@ -410,25 +602,6 @@ private fun GitHubDialog(
 }
 
 @Composable
-private fun RepoCard(repo: RepoItem) {
-    SurfaceCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Code, null, tint = TrivioColors.Ink, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(repo.name, style = MaterialTheme.typography.titleMedium, color = TrivioColors.Ink)
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(repo.summary, style = MaterialTheme.typography.bodySmall, color = TrivioColors.Muted, maxLines = 4, overflow = TextOverflow.Ellipsis)
-        if (repo.stack.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                repo.stack.take(5).forEach { Pill(it) }
-            }
-        }
-    }
-}
-
-@Composable
 private fun EmptyResume(onPick: () -> Unit) {
     SurfaceCard(padding = PaddingValues(20.dp)) {
         Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = TrivioColors.Violet, modifier = Modifier.size(32.dp))
@@ -447,64 +620,50 @@ private fun EmptyResume(onPick: () -> Unit) {
 
 // ------------------------------------------------------------------ parsed resume
 
-private const val SKILLS_COLLAPSED = 14
+private const val SKILLS_COLLAPSED = 10
 
 @Composable
 private fun SkillsBlock(profile: Profile) {
     var expanded by remember { mutableStateOf(false) }
+    val hidden = profile.skills.size - SKILLS_COLLAPSED
     val shown = if (expanded) profile.skills else profile.skills.take(SKILLS_COLLAPSED)
-    Column {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            shown.forEach { Pill(it.name, container = TrivioColors.Surface, content = TrivioColors.Ink) }
-        }
-        if (profile.skills.size > SKILLS_COLLAPSED) {
-            TextButton(onClick = { expanded = !expanded }) {
-                Text(
-                    if (expanded) "Show fewer" else "Show all ${profile.skills.size}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TrivioColors.Violet,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProjectCard(project: ProjectItem) {
-    // Resume titles often read "Name -- tagline": show the tagline as a subtitle.
-    val parts = project.name.split(" -- ", " — ", limit = 2)
-    SurfaceCard {
-        Text(parts[0], style = MaterialTheme.typography.titleMedium, color = TrivioColors.Ink)
-        val sub = listOfNotNull(parts.getOrNull(1), project.period).joinToString(" · ")
-        if (sub.isNotEmpty()) {
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = TrivioColors.Muted)
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(project.summary, style = MaterialTheme.typography.bodyMedium, color = TrivioColors.Ink)
-        Bullets(project.highlights.take(2))
-        if (project.tech.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                project.tech.forEach { Pill(it) }
-            }
+    FlowRow(
+        Modifier.animateContentSize(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        shown.forEach { Pill(it.name, container = TrivioColors.Surface, content = TrivioColors.Ink) }
+        if (hidden > 0) {
+            Pill(
+                if (expanded) "Show fewer" else "+$hidden more",
+                modifier = Modifier.clip(CircleShape).clickable { expanded = !expanded },
+            )
         }
     }
 }
 
+/** One row per role; the details open in a sheet. */
 @Composable
-private fun ExperienceCard(item: ExperienceItem) {
-    SurfaceCard {
-        Row(verticalAlignment = Alignment.Top) {
-            IconBadge(Icons.Rounded.WorkOutline, size = 40.dp)
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(item.role, style = MaterialTheme.typography.titleMedium, color = TrivioColors.Ink)
-                Text(
-                    listOfNotNull(item.organization, item.period).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TrivioColors.Muted,
-                )
-                Bullets(item.highlights.take(2))
+private fun ExperienceCard(items: List<ExperienceItem>, onOpen: (Detail) -> Unit) {
+    SurfaceCard(padding = PaddingValues(vertical = 4.dp)) {
+        items.forEachIndexed { i, item ->
+            if (i > 0) HorizontalDivider(Modifier.padding(start = 68.dp, end = 16.dp), color = TrivioColors.Line)
+            val subtitle = listOfNotNull(item.organization, item.period).joinToString(" · ")
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpen(Detail(item.role, subtitle, summary = "", bullets = item.highlights, tags = emptyList())) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconBadge(Icons.Rounded.WorkOutline, size = 40.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(item.role, style = MaterialTheme.typography.titleSmall, color = TrivioColors.Ink)
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TrivioColors.Muted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = TrivioColors.Faint)
             }
         }
     }
@@ -532,15 +691,28 @@ private fun EducationCard(items: List<EducationItem>) {
     }
 }
 
+private const val ACHIEVEMENTS_COLLAPSED = 3
+
 @Composable
 private fun BulletCard(lines: List<String>) {
-    SurfaceCard(padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
-        lines.forEachIndexed { i, line ->
+    var expanded by remember { mutableStateOf(false) }
+    val shown = if (expanded) lines else lines.take(ACHIEVEMENTS_COLLAPSED)
+    SurfaceCard(modifier = Modifier.animateContentSize(), padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
+        shown.forEachIndexed { i, line ->
             if (i > 0) HorizontalDivider(color = TrivioColors.Line)
             Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.Top) {
                 Icon(Icons.Rounded.EmojiEvents, null, tint = TrivioColors.Fair, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(12.dp))
                 Text(line, style = MaterialTheme.typography.bodyMedium, color = TrivioColors.Ink)
+            }
+        }
+        if (lines.size > ACHIEVEMENTS_COLLAPSED) {
+            TextButton(onClick = { expanded = !expanded }, modifier = Modifier.padding(start = 20.dp)) {
+                Text(
+                    if (expanded) "Show fewer" else "Show all ${lines.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TrivioColors.Violet,
+                )
             }
         }
     }
