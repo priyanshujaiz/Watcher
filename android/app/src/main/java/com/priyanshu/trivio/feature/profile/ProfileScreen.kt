@@ -180,8 +180,8 @@ private fun ServerRow(status: ServerStatus, onRetry: () -> Unit) {
         ServerStatus.Offline -> "Can't reach the server. Is the backend running?" to TrivioColors.Weak
         is ServerStatus.Online -> when {
             !status.servicesOk -> "Connected, but the database or queue is down" to TrivioColors.Fair
-            !status.claudeReady -> "Connected. Claude API key not set yet" to TrivioColors.Fair
-            else -> "Connected. Claude is ready" to TrivioColors.Good
+            !status.aiReady -> "Connected. AI API key not set yet" to TrivioColors.Fair
+            else -> "Connected. AI ready (${status.aiModel})" to TrivioColors.Good
         }
     }
     ListRow(

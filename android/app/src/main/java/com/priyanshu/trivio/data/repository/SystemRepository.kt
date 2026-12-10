@@ -8,7 +8,7 @@ import javax.inject.Singleton
 /** What the app knows about the backend connection. */
 sealed interface ServerStatus {
     data object Checking : ServerStatus
-    data class Online(val servicesOk: Boolean, val claudeReady: Boolean) : ServerStatus
+    data class Online(val servicesOk: Boolean, val aiReady: Boolean, val aiModel: String) : ServerStatus
     data object Offline : ServerStatus
 }
 
@@ -16,7 +16,7 @@ sealed interface ServerStatus {
 class SystemRepository @Inject constructor(private val api: TrivioApi) {
     suspend fun serverStatus(): ServerStatus = try {
         val h = api.health()
-        ServerStatus.Online(servicesOk = h.status == "ok", claudeReady = h.llmConfigured)
+        ServerStatus.Online(servicesOk = h.status == "ok", aiReady = h.llmConfigured, aiModel = h.llmModel)
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {

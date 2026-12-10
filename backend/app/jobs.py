@@ -39,8 +39,15 @@ def ping_job(message: str = "pong") -> dict:
 
 
 def llm_ping_job() -> dict:
-    """Sample job: one tiny Claude call from the worker, to check the key end to end."""
+    """Sample job: one tiny AI call from the worker, to check the key end to end."""
     from app.llm import get_llm
 
-    reply = get_llm().generate("Reply with exactly: Trivio is ready.", effort="low", max_tokens=2000)
-    return {"reply": reply.strip()}
+    llm = get_llm()
+    start = time.perf_counter()
+    reply = llm.generate("Reply with exactly: Trivio is ready.", effort="low", max_tokens=2000)
+    return {
+        "provider": llm.provider,
+        "model": llm.model,
+        "reply": reply.strip(),
+        "seconds": round(time.perf_counter() - start, 2),
+    }

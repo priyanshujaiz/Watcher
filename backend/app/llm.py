@@ -1,26 +1,24 @@
 """
-One place for every Claude call.
+One place for every AI call. Pick the provider with LLM_PROVIDER in backend/.env
+("openai" or "claude"); the rest of the app never imports a provider SDK directly.
 
 Three ways to call the model:
 - generate()   -> full text answer
 - stream()     -> text chunks as they arrive (live interview, Phase 6/8)
 - structured() -> a validated Pydantic object (resume parsing, question banks, reports)
 
-Refusal fallbacks are on by default: if the model declines for a safety reason, the API
-re-runs the same request on a fallback model inside the same call.
+`effort` is "low" | "medium" | "high": how much the model reasons before answering.
 """
 
+from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from typing import TypeVar
 
-import anthropic
 from pydantic import BaseModel
 
 from app.config import get_settings
 
 T = TypeVar("T", bound=BaseModel)
-
-_FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
 class LLMNotConfigured(RuntimeError):
@@ -31,95 +29,160 @@ class LLMRefused(RuntimeError):
     pass
 
 
-class LLM:
+class LLM(ABC):
+    provider: str
+    model: str        # strong model: analysis, question banks, reports
+    live_model: str   # fast model: live interview turns
+    live_effort: str
+
+    @abstractmethod
+    def generate(self, prompt: str, *, system: str | None = None, model: str | None = None,
+                 effort: str = "medium", max_tokens: int = 16000) -> str: ...
+
+    @abstractmethod
+    def stream(self, messages: list[dict], *, system: str | None = None, model: str | None = None,
+               effort: str | None = None, max_tokens: int = 4000) -> Iterator[str]:
+        """messages: [{"role": "user" | "assistant", "content": "..."}]. Defaults to the live model."""
+
+    @abstractmethod
+    def structured(self, prompt: str, schema: type[T], *, system: str | None = None,
+                   model: str | None = None, effort: str = "medium", max_tokens: int = 16000) -> T: ...
+
+
+# ---------------------------------------------------------------- OpenAI (Responses API)
+
+class OpenAILLM(LLM):
+    provider = "openai"
+
     def __init__(self) -> None:
+        from openai import OpenAI
+
+        s = get_settings()
+        if not s.openai_api_key:
+            raise LLMNotConfigured("Set OPENAI_API_KEY in backend/.env")
+        self._client = OpenAI(api_key=s.openai_api_key)
+        self.model, self.live_model, self.live_effort = s.openai_model, s.openai_live_model, s.llm_live_effort
+
+    @staticmethod
+    def _refusal(response) -> str | None:
+        for item in response.output or []:
+            for part in getattr(item, "content", None) or []:
+                if getattr(part, "type", None) == "refusal":
+                    return part.refusal
+        return None
+
+    def generate(self, prompt, *, system=None, model=None, effort="medium", max_tokens=16000):
+        r = self._client.responses.create(
+            model=model or self.model,
+            instructions=system,
+            input=prompt,
+            reasoning={"effort": effort},
+            max_output_tokens=max_tokens,
+        )
+        if (why := self._refusal(r)) is not None:
+            raise LLMRefused(why)
+        return r.output_text
+
+    def stream(self, messages, *, system=None, model=None, effort=None, max_tokens=4000):
+        with self._client.responses.stream(
+            model=model or self.live_model,
+            instructions=system,
+            input=messages,
+            reasoning={"effort": effort or self.live_effort},
+            max_output_tokens=max_tokens,
+        ) as s:
+            for event in s:
+                if event.type == "response.output_text.delta":
+                    yield event.delta
+            if (why := self._refusal(s.get_final_response())) is not None:
+                raise LLMRefused(why)
+
+    def structured(self, prompt, schema, *, system=None, model=None, effort="medium", max_tokens=16000):
+        r = self._client.responses.parse(
+            model=model or self.model,
+            instructions=system,
+            input=prompt,
+            text_format=schema,
+            reasoning={"effort": effort},
+            max_output_tokens=max_tokens,
+        )
+        if r.output_parsed is None:
+            raise LLMRefused(self._refusal(r) or "No structured output returned")
+        return r.output_parsed
+
+
+# ---------------------------------------------------------------- Claude (Anthropic API)
+
+_FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+
+class ClaudeLLM(LLM):
+    """Refusal fallbacks are on: a declined request is re-run on a fallback model in the same call."""
+
+    provider = "claude"
+
+    def __init__(self) -> None:
+        import anthropic
+
         s = get_settings()
         if not s.anthropic_api_key:
             raise LLMNotConfigured("Set ANTHROPIC_API_KEY in backend/.env")
         self._client = anthropic.Anthropic(api_key=s.anthropic_api_key)
-        self.model = s.llm_model
-        self.live_model = s.llm_live_model
-        self.live_effort = s.llm_live_effort
+        self.model, self.live_model, self.live_effort = s.claude_model, s.claude_live_model, s.llm_live_effort
 
-    def _common(self, model: str | None, effort: str) -> dict:
-        return {
+    def _common(self, model, effort, system) -> dict:
+        kwargs = {
             "model": model or self.model,
             "betas": [_FALLBACK_BETA],
             "fallbacks": "default",
             "output_config": {"effort": effort},
         }
+        if system:
+            kwargs["system"] = system
+        return kwargs
 
     @staticmethod
     def _check(message) -> None:
         if message.stop_reason == "refusal":
             raise LLMRefused(getattr(message.stop_details, "explanation", None) or "Request declined")
 
-    def generate(
-        self,
-        prompt: str,
-        *,
-        system: str | None = None,
-        model: str | None = None,
-        effort: str = "medium",
-        max_tokens: int = 16000,
-    ) -> str:
-        kwargs = self._common(model, effort)
-        if system:
-            kwargs["system"] = system
-        message = self._client.beta.messages.create(
-            max_tokens=max_tokens,
-            messages=[{"role": "user", "content": prompt}],
-            **kwargs,
+    def generate(self, prompt, *, system=None, model=None, effort="medium", max_tokens=16000):
+        m = self._client.beta.messages.create(
+            max_tokens=max_tokens, messages=[{"role": "user", "content": prompt}],
+            **self._common(model, effort, system),
         )
-        self._check(message)
-        return "".join(b.text for b in message.content if b.type == "text")
+        self._check(m)
+        return "".join(b.text for b in m.content if b.type == "text")
 
-    def stream(
-        self,
-        messages: list[dict],
-        *,
-        system: str | None = None,
-        model: str | None = None,
-        effort: str | None = None,
-        max_tokens: int = 4000,
-    ) -> Iterator[str]:
-        """Yields text as it is generated. Defaults to the live-interview model and effort."""
-        kwargs = self._common(model or self.live_model, effort or self.live_effort)
-        if system:
-            kwargs["system"] = system
+    def stream(self, messages, *, system=None, model=None, effort=None, max_tokens=4000):
+        kwargs = self._common(model or self.live_model, effort or self.live_effort, system)
         with self._client.beta.messages.stream(max_tokens=max_tokens, messages=messages, **kwargs) as s:
             yield from s.text_stream
             self._check(s.get_final_message())
 
-    def structured(
-        self,
-        prompt: str,
-        schema: type[T],
-        *,
-        system: str | None = None,
-        model: str | None = None,
-        effort: str = "medium",
-        max_tokens: int = 16000,
-    ) -> T:
-        kwargs = self._common(model, effort)
-        if system:
-            kwargs["system"] = system
-        message = self._client.beta.messages.parse(
-            max_tokens=max_tokens,
-            messages=[{"role": "user", "content": prompt}],
-            output_format=schema,
-            **kwargs,
+    def structured(self, prompt, schema, *, system=None, model=None, effort="medium", max_tokens=16000):
+        m = self._client.beta.messages.parse(
+            max_tokens=max_tokens, messages=[{"role": "user", "content": prompt}],
+            output_format=schema, **self._common(model, effort, system),
         )
-        self._check(message)
-        return message.parsed_output
+        self._check(m)
+        return m.parsed_output
 
+
+# ---------------------------------------------------------------- factory
 
 _llm: LLM | None = None
 
 
 def get_llm() -> LLM:
-    """Shared client, created on first use (so the API can start without a key)."""
+    """Shared client for the configured provider, created on first use."""
     global _llm
     if _llm is None:
-        _llm = LLM()
+        provider = get_settings().llm_provider
+        if provider == "openai":
+            _llm = OpenAILLM()
+        elif provider == "claude":
+            _llm = ClaudeLLM()
+        else:
+            raise LLMNotConfigured(f"Unknown LLM_PROVIDER '{provider}' (use 'openai' or 'claude')")
     return _llm

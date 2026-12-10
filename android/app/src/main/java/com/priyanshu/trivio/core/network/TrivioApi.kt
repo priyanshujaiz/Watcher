@@ -16,5 +16,7 @@ data class HealthResponse(
     val database: Boolean,
     val redis: Boolean,
     @SerialName("llm_configured") val llmConfigured: Boolean,
+    @SerialName("llm_provider") val llmProvider: String = "",
+    @SerialName("llm_model") val llmModel: String = "",
     val version: String,
 )

@@ -29,7 +29,7 @@ docker-compose.yml  Local Postgres (pgvector) + Redis
 ## Tech
 - **Android:** Kotlin, Jetpack Compose, MVVM, Hilt, Retrofit, Room
 - **Backend:** FastAPI, SQLAlchemy + Alembic, Postgres + pgvector, Redis + RQ
-- **AI:** Claude (Anthropic API)
+- **AI:** OpenAI (gpt-6.2-sol, gpt-6-luna) by default; Claude supported via `LLM_PROVIDER=claude`
 - **Voice (later):** LiveKit (WebRTC), streaming speech-to-text → LLM → text-to-speech
 
 ---
@@ -42,9 +42,9 @@ Requirements: Android Studio, Docker Desktop, Python 3.12, Git.
 ```powershell
 py -3.12 -m venv backend\.venv
 backend\.venv\Scripts\pip install -r backend\requirements.txt
-copy backend\.env.example backend\.env      # then put your Claude key in backend\.env
+copy backend\.env.example backend\.env      # then put your API key in backend\.env
 ```
-`backend\.env` is git-ignored. Set `ANTHROPIC_API_KEY=sk-ant-...` there.
+`backend\.env` is git-ignored. Set `OPENAI_API_KEY=sk-...` there (or `LLM_PROVIDER=claude` + `ANTHROPIC_API_KEY`).
 
 ### 2. Start the backend (every time)
 With Docker Desktop running:
@@ -63,7 +63,7 @@ to the laptop over USB (`adb reverse`). Run it again after you re-plug the phone
 
 ### 4. Run the app
 Open `android/` in Android Studio, pick your device at the top, press **Run** ▶.
-Check **Profile → Server**: it should say *Connected. Claude is ready*.
+Check **Profile → Server**: it should say *Connected. AI ready (...)*.
 
 ---
 
@@ -71,9 +71,9 @@ Check **Profile → Server**: it should say *Connected. Claude is ready*.
 
 1. **Turn on Developer options:** Settings → About phone → tap *Build number* 7 times.
 2. **Turn on USB debugging:** Settings → System → Developer options → *USB debugging*.
-3. **OnePlus / OPPO / realme (ColorOS):** in Developer options also turn on
-   *Install via USB* and turn off *Verify apps over USB*. Without this, installs fail with
-   `INSTALL_FAILED_VERIFICATION_FAILURE`. Some phones ask you to sign in to the phone's account first.
+3. **OnePlus / OPPO / realme (ColorOS):** in Developer options turn off *Verify apps over USB*
+   (and turn on *Install via USB* if your phone shows it). Without this, installs fail with
+   `INSTALL_FAILED_VERIFICATION_FAILURE`.
 4. **Xiaomi (MIUI/HyperOS):** turn on *Install via USB* and *USB debugging (Security settings)*.
 5. Plug the phone in with a data USB cable and tap **Allow** on the "Allow USB debugging?" prompt.
 6. Check it's visible: `adb devices` should list it as `device`.

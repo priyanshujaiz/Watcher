@@ -21,7 +21,9 @@ class HealthResponse(BaseModel):
     status: str           # "ok" when the database and Redis respond, otherwise "degraded"
     database: bool
     redis: bool
-    llm_configured: bool  # True when ANTHROPIC_API_KEY is set
+    llm_configured: bool  # True when the selected provider has an API key
+    llm_provider: str     # "openai" or "claude"
+    llm_model: str
     version: str
 
 
@@ -34,6 +36,8 @@ def health() -> HealthResponse:
         database=database,
         redis=redis,
         llm_configured=settings.llm_configured,
+        llm_provider=settings.llm_provider,
+        llm_model=settings.llm_model,
         version=app.version,
     )
 
@@ -60,7 +64,7 @@ def enqueue_ping(message: str = "pong") -> JobCreated:
 @app.post("/dev/jobs/llm-ping", response_model=JobCreated)
 def enqueue_llm_ping() -> JobCreated:
     if not settings.llm_configured:
-        raise HTTPException(status_code=503, detail="ANTHROPIC_API_KEY is not set in backend/.env")
+        raise HTTPException(status_code=503, detail=f"No API key for provider '{settings.llm_provider}' in backend/.env")
     job = jobs.get_queue().enqueue(jobs.llm_ping_job, job_timeout=120)
     return JobCreated(job_id=job.id)
 
